@@ -1,7 +1,15 @@
 from django import forms
 from django.contrib.admin.forms import AdminAuthenticationForm
-from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm
 from django.core.exceptions import ValidationError
+
+
+class AdminPasswordResetForm(PasswordResetForm):
+    def get_users(self, email):
+        return (
+            user for user in super().get_users(email)
+            if user.is_staff
+        )
 
 
 class AdminLoginForm(AdminAuthenticationForm):

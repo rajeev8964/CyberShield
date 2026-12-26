@@ -15,9 +15,12 @@ py -3 -m venv ..\.venv
 & '..\.venv\Scripts\python.exe' -m pip install -r requirements.txt
 & '..\.venv\Scripts\python.exe' manage.py migrate
 & '..\.venv\Scripts\python.exe' manage.py create_owner
+& '..\.venv\Scripts\python.exe' manage.py create_admin_account
 ```
 
 `create_owner` creates only `rathorrajeev089@gmail.com`; it prompts for the initial password twice without echoing it. Use a unique password. Django validates and hashes it. There is no public admin registration.
+
+`create_admin_account` creates only the authorized `rriscrazy@gmail.com` staff account, stores the name and Founder & CEO title, and never promotes an existing non-staff account. Enter the initial password privately at its hidden terminal prompts. It grants staff access, not superuser privileges or additional model permissions. If the account already exists, the command makes no changes.
 
 Start the website and backend together:
 
@@ -78,11 +81,11 @@ The existing service directory is seeded from the current public page, and the C
 
 The admin login and password recovery pages use a shared responsive Cyber Shield design, with a system-aware light/dark mode toggle, accessible password visibility controls, reduced-motion support, and no browser storage of credentials or reset tokens. The login has a "Remember Me" option; unchecked sessions expire when the browser closes. Login attempts and password-reset requests are rate limited.
 
-Password reset uses Django's single-use token flow and the configured password validators. New passwords must be at least 12 characters and include uppercase and lowercase letters, a number, and a special character; Django also rejects common passwords. A successful reset invalidates existing authenticated sessions and previously issued reset tokens. Token lifetime defaults to one hour and can be changed with `PASSWORD_RESET_TIMEOUT` (seconds).
+Password reset uses Django's single-use token flow and the configured password validators. Only active staff accounts with usable passwords are eligible; confirmation links are also rejected for accounts that are inactive or no longer staff. New passwords must be at least 12 characters and include uppercase and lowercase letters, a number, and a special character; Django also rejects common passwords. A successful reset invalidates existing authenticated sessions and previously issued reset tokens and is recorded in the existing admin activity log. Token lifetime defaults to 15 minutes and can be changed with `PASSWORD_RESET_TIMEOUT` (seconds).
 
 Reset requests always return the same confirmation page whether or not an administrator account matches. In local `DEBUG` mode, Django's console backend writes matching reset instructions to the server terminal; no external email is sent. If SMTP is not fully configured, the page clearly reports that delivery is pending and no email is sent.
 
-To enable delivery, configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and a verified `DEFAULT_FROM_EMAIL` in the hosting environment. For Gmail, use an authorized Google App Password, never the normal account password. Reset links use the current validated request host and HTTPS proxy settings. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
+To enable SMTP delivery, configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and a verified `DEFAULT_FROM_EMAIL` in the hosting environment. For Gmail, use an authorized Google App Password, never the normal account password. If SMTP is unavailable, install and configure a Django-compatible HTTPS transactional-email backend, set `DJANGO_EMAIL_BACKEND` to that backend, set `EMAIL_CUSTOM_BACKEND_CONFIGURED=true` only after verifying its provider credentials, and keep those credentials in environment variables; no provider credentials are included in this repository. Reset links use the current validated request host and HTTPS proxy settings. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
 
 ## Render deployment
 

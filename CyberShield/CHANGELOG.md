@@ -1,5 +1,11 @@
 # Changelog
 
+## Admin account and recovery hardening
+
+- Added an interactive `create_admin_account` command for `rriscrazy@gmail.com`; it validates a privately entered password, creates an active staff-only account, and records Rajeev Rathour's Founder & CEO title without promoting existing accounts.
+- Restricted password reset email eligibility and reset-link confirmation to active staff accounts, kept generic confirmations and throttling, and recorded successful resets in the existing admin activity log.
+- Set the default reset-token lifetime to 15 minutes and added explicit configuration gating for SMTP and Django-compatible transactional email backends.
+
 ## Admin authentication experience and recovery
 
 - Added a standalone Cyber Shield admin login and shared authentication-page theme without changing the business dashboard or public pages.

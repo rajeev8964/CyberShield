@@ -6,13 +6,17 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
 from django.core import mail
+from django.core.management import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
 from django.core.management import call_command
 
-from .models import AdminLoginThrottle
+from business.models import AdminActivity
+
+from .models import AdminAccountProfile, AdminLoginThrottle
+from .views import email_delivery_state
 
 
 class AdminAuthenticationTests(TestCase):
@@ -119,11 +123,43 @@ class AdminAuthenticationTests(TestCase):
         self.assertNotEqual(owner.password, password)
         self.assertTrue(owner.check_password(password))
 
+    def test_requested_admin_setup_creates_active_staff_account_with_hashed_password(self):
+        password = "Secure-Rajeev-Password-738!"
+        with patch(
+            "admin_security.management.commands.create_admin_account.getpass",
+            side_effect=[password, password],
+        ):
+            call_command("create_admin_account", stdout=StringIO())
+
+        account = get_user_model().objects.get(email="rriscrazy@gmail.com")
+        self.assertEqual(account.username, "rriscrazy@gmail.com")
+        self.assertEqual(account.get_full_name(), "Rajeev Rathour")
+        self.assertTrue(account.is_active)
+        self.assertTrue(account.is_staff)
+        self.assertFalse(account.is_superuser)
+        self.assertNotEqual(account.password, password)
+        self.assertTrue(account.check_password(password))
+        self.assertEqual(account.admin_account_profile.role, "Founder & CEO")
+
+    def test_admin_setup_does_not_promote_or_change_existing_account(self):
+        existing = get_user_model().objects.create_user(
+            username="rriscrazy@gmail.com",
+            email="rriscrazy@gmail.com",
+            password="Existing-Password-736!",
+        )
+        with self.assertRaises(CommandError):
+            call_command("create_admin_account", stdout=StringIO())
+        existing.refresh_from_db()
+        self.assertFalse(existing.is_staff)
+        self.assertFalse(existing.is_superuser)
+        self.assertTrue(existing.check_password("Existing-Password-736!"))
+
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         EMAIL_HOST="smtp.cybershield.test",
         EMAIL_HOST_USER="test-sender",
         EMAIL_HOST_PASSWORD="test-only",
+        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
         ALLOWED_HOSTS=["cybershield.test", "testserver"],
     )
@@ -219,6 +255,99 @@ class AdminAuthenticationTests(TestCase):
             ),
             "invalid, expired, or has already been used",
         )
+        self.assertTrue(
+            AdminActivity.objects.filter(
+                user=self.owner.username,
+                action="password_reset",
+            ).exists()
+        )
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        EMAIL_HOST="smtp.cybershield.test",
+        EMAIL_HOST_USER="test-sender",
+        EMAIL_HOST_PASSWORD="test-only",
+        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_password_reset_does_not_send_to_nonstaff_or_inactive_accounts(self):
+        User = get_user_model()
+        nonstaff = User.objects.create_user(
+            username="ordinary@example.test",
+            email="ordinary@example.test",
+            password="Secure-Ordinary-Password-735!",
+        )
+        inactive_staff = User.objects.create_user(
+            username="inactive@example.test",
+            email="inactive@example.test",
+            password="Secure-Inactive-Password-735!",
+            is_staff=True,
+            is_active=False,
+        )
+
+        for email in (nonstaff.email, inactive_staff.email, "unknown@example.test"):
+            response = self.client.post(
+                reverse("admin_password_reset"),
+                {"email": email},
+                secure=True,
+            )
+            self.assertRedirects(response, reverse("admin_password_reset_done"))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(
+            User.objects.filter(email="unknown@example.test").exists()
+        )
+
+    def test_password_reset_confirm_rejects_nonstaff_user_tokens(self):
+        User = get_user_model()
+        nonstaff = User.objects.create_user(
+            username="ordinary@example.test",
+            email="ordinary@example.test",
+            password="Secure-Ordinary-Password-735!",
+        )
+        inactive_staff = User.objects.create_user(
+            username="inactive@example.test",
+            email="inactive@example.test",
+            password="Secure-Inactive-Password-735!",
+            is_staff=True,
+            is_active=False,
+        )
+        for account in (nonstaff, inactive_staff):
+            uid = urlsafe_base64_encode(force_bytes(account.pk))
+            token = default_token_generator.make_token(account)
+            reset_url = reverse(
+                "admin_password_reset_confirm",
+                kwargs={"uidb64": uid, "token": token},
+            )
+            response = self.client.get(reset_url)
+            self.assertContains(
+                response,
+                "invalid, expired, or has already been used",
+            )
+
+    def test_default_password_reset_timeout_is_fifteen_minutes(self):
+        self.assertEqual(settings.PASSWORD_RESET_TIMEOUT, 900)
+
+    @override_settings(
+        EMAIL_BACKEND="transactional_provider.EmailBackend",
+        EMAIL_HOST="",
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_configured_transactional_backend_does_not_require_smtp_settings(self):
+        self.assertEqual(email_delivery_state(), "configured")
+
+    @override_settings(
+        EMAIL_BACKEND="transactional_provider.EmailBackend",
+        EMAIL_HOST="",
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+        EMAIL_CUSTOM_BACKEND_CONFIGURED=False,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_unverified_transactional_backend_remains_pending(self):
+        self.assertEqual(email_delivery_state(), "pending")
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",

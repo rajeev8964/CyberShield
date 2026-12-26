@@ -3,11 +3,17 @@ import hmac
 from datetime import timedelta
 
 from django.conf import settings
-from django.contrib.auth.views import PasswordResetDoneView, PasswordResetView
+from django.contrib.auth.views import (
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetView,
+)
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.utils import timezone
+
+from business.models import AdminActivity
 
 from .models import AdminLoginThrottle
 
@@ -19,18 +25,25 @@ RESET_LOCKOUT = timedelta(minutes=15)
 
 def email_delivery_state():
     backend = settings.EMAIL_BACKEND.lower()
-    if settings.DEBUG and backend.endswith(".console.emailbackend"):
-        return "console"
+    if backend.endswith(".console.emailbackend"):
+        return "console" if settings.DEBUG else "pending"
 
-    required_settings = (
-        settings.EMAIL_HOST,
-        settings.EMAIL_HOST_USER,
-        settings.EMAIL_HOST_PASSWORD,
-        settings.DEFAULT_FROM_EMAIL,
-    )
-    if all(value.strip() for value in required_settings):
-        return "configured"
-    return "pending"
+    if backend.endswith(".smtp.emailbackend"):
+        required_settings = (
+            settings.EMAIL_HOST,
+            settings.EMAIL_HOST_USER,
+            settings.EMAIL_HOST_PASSWORD,
+            settings.DEFAULT_FROM_EMAIL,
+        )
+        return "configured" if all(value.strip() for value in required_settings) else "pending"
+
+    if (
+        backend.endswith(".dummy.emailbackend")
+        or not settings.EMAIL_CUSTOM_BACKEND_CONFIGURED
+        or not settings.DEFAULT_FROM_EMAIL.strip()
+    ):
+        return "pending"
+    return "configured"
 
 
 def _reset_throttle_keys(request):
@@ -141,3 +154,21 @@ class AdminPasswordResetDoneView(PasswordResetDoneView):
         context = super().get_context_data(**kwargs)
         context["email_delivery_state"] = email_delivery_state()
         return context
+
+
+class AdminPasswordResetConfirmView(PasswordResetConfirmView):
+    def get_user(self, uidb64):
+        user = super().get_user(uidb64)
+        if user is None or not user.is_active or not user.is_staff:
+            return None
+        return user
+
+    def form_valid(self, form):
+        user = form.user
+        response = super().form_valid(form)
+        AdminActivity.objects.create(
+            user=user.get_username(),
+            action="password_reset",
+            ip_address=self.request.META.get("REMOTE_ADDR") or None,
+        )
+        return response
