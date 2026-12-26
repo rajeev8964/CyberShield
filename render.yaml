@@ -1,18 +1,13 @@
 services:
   - type: web
-    name: cybershield
+    name: CyberShield-company
     runtime: python
     rootDir: CyberShield
-    branch: main
-    plan: 0.5c-512mb
-    numInstances: 1
+    branch: free-render-deploy
+    plan: free
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input
     startCommand: "python manage.py migrate --noinput && exec gunicorn cybershield_site.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --access-logfile - --error-logfile -"
     healthCheckPath: /
-    disk:
-      name: cybershield-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.10
@@ -21,7 +16,7 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: CYBERSHIELD_DATA_DIR
-        value: /var/data
+        value: /tmp/cybershield
       - key: DJANGO_ALLOWED_HOSTS
         value: 127.0.0.1,localhost
       - key: CSRF_TRUSTED_ORIGINS
