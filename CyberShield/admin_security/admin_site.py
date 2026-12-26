@@ -8,9 +8,10 @@ from django.contrib.admin import AdminSite
 from django.db import transaction
 from django.db.models import DecimalField, F, Sum, Value
 from django.db.models.functions import Coalesce
-from django.http import HttpResponse
+from django.shortcuts import render
 from django.utils import timezone
 
+from .forms import AdminLoginForm
 from .models import AdminLoginThrottle
 
 
@@ -31,6 +32,7 @@ class CyberShieldAdminSite(AdminSite):
     site_title = "Cyber Shield admin"
     index_title = "Admin Dashboard"
     index_template = "admin/business_index.html"
+    login_form = AdminLoginForm
 
     def _record_activity(self, request, action):
         from business.models import AdminActivity
@@ -51,11 +53,23 @@ class CyberShieldAdminSite(AdminSite):
         attempt = AdminLoginThrottle.objects.filter(key=key).first()
         if attempt and attempt.locked_until and attempt.locked_until > now:
             seconds = max(1, int((attempt.locked_until - now).total_seconds()))
-            return HttpResponse(
-                "Too many unsuccessful login attempts. Please try again later.",
+            request.current_app = self.name
+            response = render(
+                request,
+                self.login_template or "admin/login.html",
+                {
+                    **self.each_context(request),
+                    "title": "Secure Admin Portal",
+                    "form": self.login_form(request=request),
+                    "app_path": request.get_full_path(),
+                    "next": request.POST.get("next", request.GET.get("next", "")),
+                    "login_throttled": True,
+                    "retry_after": seconds,
+                },
                 status=429,
-                headers={"Retry-After": str(seconds)},
             )
+            response["Retry-After"] = str(seconds)
+            return response
 
         response = super().login(request, extra_context)
         if response.status_code == 200:
@@ -71,6 +85,10 @@ class CyberShieldAdminSite(AdminSite):
                 attempt.locked_until = now + LOCKOUT if attempt.failures >= MAX_FAILURES else None
                 attempt.save(update_fields=["failures", "window_started_at", "locked_until"])
         elif response.status_code in (301, 302):
+            remember_me = request.POST.get("remember_me") in ("on", "true", "1")
+            request.session.set_expiry(
+                settings.SESSION_COOKIE_AGE if remember_me else 0
+            )
             AdminLoginThrottle.objects.filter(key=key).delete()
             self._record_activity(request, "login")
         return response

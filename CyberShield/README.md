@@ -76,9 +76,13 @@ The existing service directory is seeded from the current public page, and the C
 
 ## Password recovery and email
 
-The admin login includes a password-reset link. Reset tokens expire after one hour and are sent only to the email address on the active account. In local `DEBUG` mode, Django's console mail backend prints reset instructions in the server terminal; configure a verified SMTP provider for real delivery. No Gmail password is required or included in source.
+The admin login and password recovery pages use a shared responsive Cyber Shield design, with a system-aware light/dark mode toggle, accessible password visibility controls, reduced-motion support, and no browser storage of credentials or reset tokens. The login has a "Remember Me" option; unchecked sessions expire when the browser closes. Login attempts and password-reset requests are rate limited.
 
-Set the following environment variables in the hosting environment to enable SMTP delivery: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL`. The `.env.example` contains names only; Django does not read a `.env` file automatically.
+Password reset uses Django's single-use token flow and the configured password validators. New passwords must be at least 12 characters and include uppercase and lowercase letters, a number, and a special character; Django also rejects common passwords. A successful reset invalidates existing authenticated sessions and previously issued reset tokens. Token lifetime defaults to one hour and can be changed with `PASSWORD_RESET_TIMEOUT` (seconds).
+
+Reset requests always return the same confirmation page whether or not an administrator account matches. In local `DEBUG` mode, Django's console backend writes matching reset instructions to the server terminal; no external email is sent. If SMTP is not fully configured, the page clearly reports that delivery is pending and no email is sent.
+
+To enable delivery, configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and a verified `DEFAULT_FROM_EMAIL` in the hosting environment. For Gmail, use an authorized Google App Password, never the normal account password. Reset links use the current validated request host and HTTPS proxy settings. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
 
 ## Render deployment
 

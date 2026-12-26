@@ -7,6 +7,11 @@ from django.http import FileResponse, Http404
 from django.urls import include, path, reverse_lazy
 from django.views.generic.base import RedirectView
 
+from admin_security.forms import AdminSetPasswordForm
+from admin_security.views import (
+    AdminPasswordResetDoneView,
+    AdminPasswordResetView,
+)
 from business.views import private_file_download
 
 SITE_FILES = {
@@ -28,16 +33,24 @@ def serve_site_file(request, filename):
 
 
 urlpatterns = [
-    path("admin/password_reset/", auth_views.PasswordResetView.as_view(
+    path("admin/password_reset/", AdminPasswordResetView.as_view(
         template_name="registration/password_reset_form.html",
         email_template_name="registration/password_reset_email.txt",
+        html_email_template_name="registration/password_reset_email.html",
+        subject_template_name="registration/password_reset_subject.txt",
+        extra_email_context={
+            "timeout_minutes": max(
+                1, (settings.PASSWORD_RESET_TIMEOUT + 59) // 60
+            ),
+        },
         success_url=reverse_lazy("admin_password_reset_done"),
     ), name="admin_password_reset"),
-    path("admin/password_reset/done/", auth_views.PasswordResetDoneView.as_view(
+    path("admin/password_reset/done/", AdminPasswordResetDoneView.as_view(
         template_name="registration/password_reset_done.html",
     ), name="admin_password_reset_done"),
     path("admin/reset/<uidb64>/<token>/", auth_views.PasswordResetConfirmView.as_view(
         template_name="registration/password_reset_confirm.html",
+        form_class=AdminSetPasswordForm,
         success_url=reverse_lazy("admin_password_reset_complete"),
     ), name="admin_password_reset_confirm"),
     path("admin/reset/done/", auth_views.PasswordResetCompleteView.as_view(
