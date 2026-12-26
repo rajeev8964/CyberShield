@@ -227,6 +227,15 @@ def private_file_download(request, kind, pk):
     if kind not in models_by_kind:
         raise Http404
     model, field_name = models_by_kind[kind]
+    if not (
+        request.user.has_perm(
+            f"{model._meta.app_label}.view_{model._meta.model_name}"
+        )
+        or request.user.has_perm(
+            f"{model._meta.app_label}.change_{model._meta.model_name}"
+        )
+    ):
+        raise Http404
     record = model.objects.filter(pk=pk).first()
     if record is None:
         raise Http404

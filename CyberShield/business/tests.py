@@ -3,6 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
 from django.test import Client as TestClient
@@ -140,6 +141,56 @@ class ContactSubmissionTests(TestCase):
             reverse("private-download", args=("security-report", report.pk))
         )
         self.assertEqual(response.status_code, 302)
+
+    def test_staff_without_report_model_permission_cannot_download(self):
+        owner = Client.objects.create(name="Restricted Report Owner")
+        report = SecurityReport.objects.create(
+            client=owner,
+            title="Restricted report",
+            report_type="VAPT",
+            severity=SecurityReport.Severity.HIGH,
+            file="",
+        )
+        account = get_user_model().objects.create_user(
+            username="staff-without-report-permission",
+            password="Secure-test-Password-851!",
+            is_staff=True,
+        )
+        self.client.force_login(account)
+        response = self.client.get(
+            reverse("private-download", args=("security-report", report.pk))
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_staff_with_report_view_permission_can_download(self):
+        owner = Client.objects.create(name="Permitted Report Owner")
+        report = SecurityReport.objects.create(
+            client=owner,
+            title="Permitted report",
+            report_type="VAPT",
+            severity=SecurityReport.Severity.HIGH,
+            file=SimpleUploadedFile("permitted.pdf", b"%PDF-1.4 authorized report"),
+        )
+        account = get_user_model().objects.create_user(
+            username="staff-with-report-view-permission",
+            password="Secure-test-Password-852!",
+            is_staff=True,
+        )
+        permission = Permission.objects.get(
+            content_type__app_label="business",
+            codename="view_securityreport",
+        )
+        account.user_permissions.add(permission)
+        self.client.force_login(account)
+        try:
+            response = self.client.get(
+                reverse("private-download", args=("security-report", report.pk))
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4 authorized report")
+        finally:
+            if report.file:
+                report.file.delete(save=False)
 
     def test_private_report_download_requires_staff_and_serves_attachment(self):
         owner = Client.objects.create(name="Secure Report Client")
