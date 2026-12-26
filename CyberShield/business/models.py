@@ -1,0 +1,647 @@
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.files.storage import FileSystemStorage
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.utils import timezone
+from django.utils.deconstruct import deconstructible
+
+
+@deconstructible
+class PrivateFileStorage(FileSystemStorage):
+    def __init__(self):
+        super().__init__(location=settings.PRIVATE_FILE_ROOT, base_url=None)
+
+
+private_storage = PrivateFileStorage()
+
+
+def private_pdf_path(instance, filename):
+    return f"{timezone.now():%Y/%m}/{uuid.uuid4().hex}.pdf"
+
+
+def validate_private_pdf(upload):
+    max_bytes = 25 * 1024 * 1024
+    if upload.size > max_bytes:
+        raise ValidationError("PDF files must be 25 MB or smaller.")
+    position = upload.tell()
+    header = upload.read(5)
+    upload.seek(position)
+    if header != b"%PDF-":
+        raise ValidationError("Upload a valid PDF document.")
+
+
+class Employee(models.Model):
+    class Role(models.TextChoices):
+        MANAGEMENT = "management", "Management"
+        DEVELOPMENT = "development", "Development"
+        SECURITY = "security", "Cybersecurity"
+        FINANCE = "finance", "Finance"
+        SUPPORT = "support", "Support"
+        HR = "hr", "Human resources"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        INACTIVE = "inactive", "Inactive"
+        ON_LEAVE = "on_leave", "On leave"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="employee_record",
+    )
+    name = models.CharField(max_length=160)
+    email = models.EmailField(unique=True)
+    phone = models.CharField(max_length=32, blank=True)
+    role = models.CharField(max_length=20, choices=Role.choices)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    confidential_notes = models.TextField(blank=True)
+    joined_at = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_role_display()})"
+
+
+class Client(models.Model):
+    class Status(models.TextChoices):
+        PROSPECT = "prospect", "Prospect"
+        ACTIVE = "active", "Active"
+        INACTIVE = "inactive", "Inactive"
+        ARCHIVED = "archived", "Archived"
+
+    name = models.CharField(max_length=160)
+    company = models.CharField(max_length=160, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=32, blank=True)
+    address = models.TextField(blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PROSPECT)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "company"]
+
+    def __str__(self):
+        return self.company or self.name
+
+
+class Enquiry(models.Model):
+    class RequestType(models.TextChoices):
+        GENERAL = "general", "General enquiry"
+        CONSULTATION = "consultation", "Consultation"
+        SECURITY_AUDIT = "audit", "Security audit"
+        CALLBACK = "callback", "Callback"
+        SUPPORT = "support", "Support ticket"
+        CAREERS = "careers", "Careers"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        ASSIGNED = "assigned", "Assigned"
+        IN_PROGRESS = "in_progress", "In progress"
+        WAITING = "waiting", "Waiting for customer"
+        CLOSED = "closed", "Closed"
+        ARCHIVED = "archived", "Archived"
+
+    reference = models.CharField(max_length=16, unique=True, editable=False)
+    idempotency_key = models.UUIDField(unique=True, null=True, blank=True)
+    request_type = models.CharField(
+        max_length=16, choices=RequestType.choices, default=RequestType.GENERAL
+    )
+    full_name = models.CharField(max_length=80)
+    email = models.EmailField(max_length=120)
+    phone = models.CharField(max_length=20)
+    company = models.CharField(max_length=120, blank=True)
+    service = models.CharField(max_length=120)
+    budget = models.CharField(max_length=40, blank=True)
+    subject = models.CharField(max_length=160)
+    message = models.TextField(max_length=1500)
+    target_website = models.URLField(max_length=180, blank=True)
+    authorized = models.BooleanField(default=False)
+    privacy_consent = models.BooleanField(default=False)
+    preferred_time = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)
+    assigned_to = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="enquiries"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if not self.reference:
+            self.reference = f"CS-{uuid.uuid4().hex[:10].upper()}"
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if self.request_type == self.RequestType.SECURITY_AUDIT:
+            if not self.target_website:
+                raise ValidationError({"target_website": "A target website is required for audits."})
+            if not self.authorized:
+                raise ValidationError({"authorized": "Owner authorization is required for audit requests."})
+
+    def __str__(self):
+        return self.reference
+
+
+class MeetingRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending confirmation"
+        CONFIRMED = "confirmed", "Confirmed"
+        DECLINED = "declined", "Declined"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    enquiry = models.OneToOneField(Enquiry, on_delete=models.CASCADE, related_name="meeting")
+    preferred_at = models.DateTimeField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["preferred_at"]
+
+    def __str__(self):
+        return f"{self.enquiry.reference} · {self.get_status_display()}"
+
+
+class CallbackRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    enquiry = models.OneToOneField(Enquiry, on_delete=models.CASCADE, related_name="callback")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    scheduled_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"{self.enquiry.reference} · {self.get_status_display()}"
+
+
+class Project(models.Model):
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        PENDING = "pending", "Pending"
+        ACTIVE = "active", "Active"
+        ON_HOLD = "on_hold", "On hold"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="projects")
+    name = models.CharField(max_length=180)
+    requirements = models.TextField(blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PLANNED)
+    progress = models.PositiveSmallIntegerField(
+        default=0, validators=[MinValueValidator(0), MaxValueValidator(100)]
+    )
+    start_date = models.DateField(null=True, blank=True)
+    deadline = models.DateField(null=True, blank=True)
+    employees = models.ManyToManyField(Employee, blank=True, related_name="projects")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["deadline", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class EmployeeTask(models.Model):
+    class Status(models.TextChoices):
+        TODO = "todo", "To do"
+        IN_PROGRESS = "in_progress", "In progress"
+        BLOCKED = "blocked", "Blocked"
+        DONE = "done", "Done"
+
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks"
+    )
+    assigned_to = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks"
+    )
+    title = models.CharField(max_length=180)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.TODO)
+    due_at = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["due_at", "title"]
+
+    def __str__(self):
+        return self.title
+
+
+class ProjectDocument(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="documents")
+    title = models.CharField(max_length=160)
+    file = models.FileField(
+        storage=private_storage,
+        upload_to=private_pdf_path,
+        validators=[validate_private_pdf],
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    def __str__(self):
+        return f"{self.project}: {self.title}"
+
+
+class Invoice(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SENT = "sent", "Sent"
+        OVERDUE = "overdue", "Overdue"
+        PAID = "paid", "Paid"
+        VOID = "void", "Void"
+
+    number = models.CharField(max_length=40, unique=True)
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="invoices")
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices"
+    )
+    total_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator("0.01")]
+    )
+    currency = models.CharField(max_length=3, choices=[("INR", "INR")], default="INR")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    issued_at = models.DateField(null=True, blank=True)
+    due_at = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.number
+
+    @property
+    def amount_paid(self):
+        return sum((payment.amount for payment in self.payments.all()), start=0)
+
+    @property
+    def balance_due(self):
+        return self.total_amount - self.amount_paid
+
+
+class Payment(models.Model):
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
+    amount = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator("0.01")]
+    )
+    received_at = models.DateField(default=timezone.localdate)
+    reference = models.CharField(max_length=120, blank=True)
+    method = models.CharField(max_length=40, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-received_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.invoice.number} · {self.amount} {self.invoice.currency}"
+
+
+class Expense(models.Model):
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="expenses"
+    )
+    description = models.CharField(max_length=180)
+    amount = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator("0.01")]
+    )
+    incurred_at = models.DateField(default=timezone.localdate)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-incurred_at"]
+
+    def __str__(self):
+        return f"{self.description} · {self.amount}"
+
+
+class SecurityReport(models.Model):
+    class Severity(models.TextChoices):
+        CRITICAL = "critical", "Critical"
+        HIGH = "high", "High"
+        MEDIUM = "medium", "Medium"
+        LOW = "low", "Low"
+        INFORMATIONAL = "informational", "Informational"
+
+    class RemediationStatus(models.TextChoices):
+        OPEN = "open", "Open"
+        IN_PROGRESS = "in_progress", "In progress"
+        REMEDIATED = "remediated", "Remediated"
+        ACCEPTED = "accepted", "Risk accepted"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="security_reports")
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="security_reports"
+    )
+    title = models.CharField(max_length=180)
+    report_type = models.CharField(max_length=80)
+    severity = models.CharField(max_length=16, choices=Severity.choices)
+    remediation_status = models.CharField(
+        max_length=16, choices=RemediationStatus.choices, default=RemediationStatus.OPEN
+    )
+    file = models.FileField(
+        storage=private_storage,
+        upload_to=private_pdf_path,
+        validators=[validate_private_pdf],
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"{self.title} · {self.client}"
+
+
+class InternshipApplication(models.Model):
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        REVIEWING = "reviewing", "Reviewing"
+        SHORTLISTED = "shortlisted", "Shortlisted"
+        INTERVIEW = "interview", "Interview scheduled"
+        ACCEPTED = "accepted", "Accepted"
+        REJECTED = "rejected", "Rejected"
+
+    name = models.CharField(max_length=160)
+    email = models.EmailField()
+    phone = models.CharField(max_length=32, blank=True)
+    position = models.CharField(max_length=160)
+    resume = models.FileField(
+        storage=private_storage,
+        upload_to=private_pdf_path,
+        validators=[validate_private_pdf],
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    interview_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-applied_at"]
+
+    def __str__(self):
+        return f"{self.name} · {self.position}"
+
+
+class SupportTicket(models.Model):
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        IN_PROGRESS = "in_progress", "In progress"
+        WAITING = "waiting", "Waiting"
+        RESOLVED = "resolved", "Resolved"
+        CLOSED = "closed", "Closed"
+
+    reference = models.CharField(max_length=16, unique=True, editable=False)
+    client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)
+    enquiry = models.ForeignKey(
+        Enquiry, null=True, blank=True, on_delete=models.SET_NULL, related_name="tickets"
+    )
+    subject = models.CharField(max_length=180)
+    message = models.TextField(max_length=5000)
+    priority = models.CharField(max_length=12, choices=Priority.choices, default=Priority.NORMAL)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    assigned_to = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="tickets"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if not self.reference:
+            self.reference = f"TK-{uuid.uuid4().hex[:10].upper()}"
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.reference
+
+
+class TicketReply(models.Model):
+    ticket = models.ForeignKey(SupportTicket, on_delete=models.CASCADE, related_name="replies")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    message = models.TextField(max_length=5000)
+    is_internal = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Reply to {self.ticket.reference}"
+
+
+class AdminActivity(models.Model):
+    user = models.CharField(max_length=150)
+    action = models.CharField(max_length=40)
+    object_type = models.CharField(max_length=120, blank=True)
+    object_id = models.CharField(max_length=80, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name_plural = "admin activity"
+
+    def __str__(self):
+        return f"{self.created_at:%Y-%m-%d %H:%M} · {self.user} · {self.action}"
+
+
+class AdminNotification(models.Model):
+    enquiry = models.OneToOneField(
+        Enquiry, null=True, blank=True, on_delete=models.CASCADE, related_name="notification"
+    )
+    title = models.CharField(max_length=180)
+    message = models.CharField(max_length=500)
+    admin_url = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class PublicSubmissionThrottle(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    submissions = models.PositiveSmallIntegerField(default=0)
+    window_started_at = models.DateTimeField()
+    blocked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Public submission throttle"
+        verbose_name_plural = "Public submission throttles"
+
+
+class ServiceEntry(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+    category = models.CharField(max_length=80)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    display_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class PricingEntry(models.Model):
+    name = models.CharField(max_length=120)
+    service = models.ForeignKey(ServiceEntry, null=True, blank=True, on_delete=models.SET_NULL)
+    price = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator("0.00")]
+    )
+    billing_period = models.CharField(max_length=40, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class BlogPost(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        ARCHIVED = "archived", "Archived"
+
+    title = models.CharField(max_length=180)
+    slug = models.SlugField(max_length=200, unique=True)
+    summary = models.TextField(blank=True)
+    body = models.TextField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class PortfolioEntry(models.Model):
+    title = models.CharField(max_length=180)
+    summary = models.TextField(blank=True)
+    public_url = models.URLField(blank=True)
+    is_published = models.BooleanField(default=False)
+    display_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["display_order", "title"]
+
+    def __str__(self):
+        return self.title
+
+
+class CaseStudy(models.Model):
+    title = models.CharField(max_length=180)
+    summary = models.TextField()
+    details = models.TextField(blank=True)
+    is_published = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class FAQEntry(models.Model):
+    question = models.CharField(max_length=240)
+    answer = models.TextField()
+    is_published = models.BooleanField(default=False)
+    display_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["display_order", "question"]
+
+    def __str__(self):
+        return self.question
+
+
+class LegalPage(models.Model):
+    title = models.CharField(max_length=160)
+    slug = models.SlugField(max_length=180, unique=True)
+    body = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.title
+
+
+class CompanyProfile(models.Model):
+    name = models.CharField(max_length=160, default="Cyber Shield")
+    description = models.TextField(blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=32, blank=True)
+    address = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+
+class SEOEntry(models.Model):
+    path = models.CharField(max_length=250, unique=True)
+    title = models.CharField(max_length=180, blank=True)
+    description = models.CharField(max_length=320, blank=True)
+    canonical_url = models.URLField(blank=True)
+    robots = models.CharField(max_length=80, blank=True)
+    structured_data = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.path

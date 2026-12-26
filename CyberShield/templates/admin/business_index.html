@@ -1,0 +1,118 @@
+{% extends "admin/index.html" %}
+{% load i18n %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+.cs-dashboard{--cs-border:var(--hairline-color,#d4e3f3);--cs-card:var(--body-bg,#fff);--cs-text:var(--body-fg,#092049);--cs-muted:var(--body-quiet-color,#607796);color:var(--cs-text);margin:0 0 24px}
+.cs-dashboard h2,.cs-dashboard h3{margin:0 0 12px;color:var(--cs-text)}
+.cs-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:18px 0}
+.cs-stat,.cs-panel{background:var(--cs-card);border:1px solid var(--cs-border);border-radius:12px;padding:15px;box-shadow:0 5px 18px rgba(20,65,112,.06)}
+.cs-stat span{display:block;color:var(--cs-muted);font-size:13px;margin-bottom:8px}
+.cs-stat strong{font-size:22px}
+.cs-dashboard-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);gap:14px}
+.cs-quicklinks{display:flex;flex-wrap:wrap;gap:8px}
+.cs-quicklinks a{display:inline-block;padding:9px 12px;border:1px solid var(--cs-border);border-radius:8px;text-decoration:none}
+.cs-quicklinks a:hover{border-color:var(--primary,#0548d4)}
+.cs-bars{height:150px;display:grid;grid-template-columns:repeat(6,1fr);align-items:end;gap:10px;border-bottom:1px solid var(--cs-border);padding:10px 0}
+.cs-bar-item{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:6px;min-width:0}
+.cs-bar{width:min(38px,80%);min-height:2px;background:linear-gradient(180deg,#0082dd,#0548d4);border-radius:5px 5px 0 0}
+.cs-bar-zero{height:2px}
+.cs-bar-item span{font-size:11px;color:var(--cs-muted);text-align:center}
+.cs-table{width:100%;border-collapse:collapse}
+.cs-table th,.cs-table td{padding:9px 7px;text-align:left;border-bottom:1px solid var(--cs-border);font-size:13px}
+.cs-status{padding:4px 8px;border-radius:20px;background:rgba(0,100,200,.1)}
+.cs-integrations{display:grid;gap:8px}
+.cs-integration{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--cs-border);padding:7px 0;font-size:13px}
+.cs-note{color:var(--cs-muted);font-size:12px}
+@media(max-width:850px){.cs-dashboard-columns{grid-template-columns:1fr}}
+@media(max-width:600px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-stat strong{font-size:18px}.cs-table th:nth-child(3),.cs-table td:nth-child(3){display:none}}
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="cs-dashboard" aria-label="Business dashboard overview">
+  <h2>Cyber Shield overview</h2>
+  <p class="cs-note">Live counts from the configured database · Updated {{ dashboard_refresh_date|date:"j M Y, H:i" }} IST</p>
+  <div class="cs-stats">
+    {% for label, value in dashboard_stats %}
+    <article class="cs-stat"><span>{{ label }}</span><strong>{{ value }}</strong></article>
+    {% endfor %}
+  </div>
+  <div class="cs-panel">
+    <h3>Workspace</h3>
+    <div class="cs-quicklinks">
+      <a href="{% url 'admin:business_enquiry_changelist' %}">Enquiries</a>
+      <a href="{% url 'admin:business_client_changelist' %}">Clients</a>
+      <a href="{% url 'admin:business_project_changelist' %}">Projects &amp; tasks</a>
+      <a href="{% url 'admin:business_supportticket_changelist' %}">Support tickets</a>
+      <a href="{% url 'admin:business_meetingrequest_changelist' %}">Meetings</a>
+      <a href="{% url 'admin:business_internshipapplication_changelist' %}">Careers</a>
+      <a href="{% url 'admin:business_invoice_changelist' %}">Invoices &amp; payments</a>
+      <a href="{% url 'admin:business_securityreport_changelist' %}">Security reports</a>
+      <a href="{% url 'admin:business_adminnotification_changelist' %}">Notifications</a>
+      <a href="{% url 'admin:business_serviceentry_changelist' %}">Services</a>
+      <a href="{% url 'admin:business_pricingentry_changelist' %}">Pricing records</a>
+      <a href="{% url 'admin:business_blogpost_changelist' %}">Blog drafts</a>
+      <a href="{% url 'admin:business_seoentry_changelist' %}">SEO records</a>
+    </div>
+  </div>
+  <div class="cs-dashboard-columns" style="margin-top:14px">
+    <section class="cs-panel">
+      <h3>Notifications · {{ unread_notification_count }} unread</h3>
+      {% if recent_notifications %}
+      <table class="cs-table"><thead><tr><th>When</th><th>Notification</th><th>Message</th></tr></thead><tbody>
+      {% for notification in recent_notifications %}
+      <tr><td>{{ notification.created_at|date:"j M H:i" }}</td><td><a href="{{ notification.admin_url }}">{{ notification.title }}</a></td><td>{{ notification.message }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% else %}<p class="cs-note">No unread notifications.</p>{% endif %}
+    </section>
+    <section class="cs-panel">
+      <h3>Revenue received · last six months</h3>
+      {% if revenue_has_data %}
+      <div class="cs-bars" role="img" aria-label="Revenue received by month in Indian rupees">
+        {% for month in revenue_chart %}
+        <div class="cs-bar-item" title="{{ month.label }}: ₹{{ month.amount|floatformat:2 }}">
+          <div class="cs-bar{% if not month.height %} cs-bar-zero{% endif %}" style="height:{{ month.height }}%"></div>
+          <span>{{ month.label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="cs-note">No recorded payments in this period.</p>
+      {% endif %}
+    </section>
+    <section class="cs-panel">
+      <h3>External integrations</h3>
+      <div class="cs-integrations">
+        {% for integration, status in dashboard_integration_status.items %}
+        <div class="cs-integration"><span>{{ integration }}</span><strong>{{ status }}</strong></div>
+        {% endfor %}
+      </div>
+      <p class="cs-note">Unconfigured services are not represented as connected.</p>
+    </section>
+    <section class="cs-panel">
+      <h3>Recent enquiries</h3>
+      {% if recent_enquiries %}
+      <table class="cs-table"><thead><tr><th>Reference</th><th>Contact</th><th>Type</th><th>Status</th></tr></thead><tbody>
+      {% for enquiry in recent_enquiries %}
+      <tr><td><a href="{% url 'admin:business_enquiry_change' enquiry.pk %}">{{ enquiry.reference }}</a></td><td>{{ enquiry.full_name }}</td><td>{{ enquiry.get_request_type_display }}</td><td><span class="cs-status">{{ enquiry.get_status_display }}</span></td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% else %}<p class="cs-note">No enquiries have been received yet.</p>{% endif %}
+    </section>
+    <section class="cs-panel">
+      <h3>Admin activity</h3>
+      {% if recent_activity %}
+      <table class="cs-table"><thead><tr><th>When</th><th>Admin</th><th>Action</th></tr></thead><tbody>
+      {% for event in recent_activity %}
+      <tr><td>{{ event.created_at|date:"j M H:i" }}</td><td>{{ event.user }}</td><td>{{ event.action }} {{ event.object_type }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% else %}<p class="cs-note">No admin activity recorded.</p>{% endif %}
+    </section>
+  </div>
+</section>
+{{ block.super }}
+{% endblock %}

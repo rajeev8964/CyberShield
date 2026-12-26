@@ -30,6 +30,8 @@
 <aside class="founder-card"><div class="founder-profile"><img src="./rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO of Cyber Shield" width="118" height="118"><div><h2>Rajeev Rathour</h2><span class="designation">Founder &amp; CEO</span><span>Cyber Shield</span></div></div><p>Cyber Shield specializes in web application security and cybersecurity. We Design. We Develop. We Secure.</p><div class="details"><div><span class="detail-label">Specialization</span>Web Application Security &amp; Cybersecurity</div><div><span class="detail-label">Location</span>Gwalior, Madhya Pradesh, India</div><div><span class="detail-label">Email</span><a href="mailto:rathorrajeev089@gmail.com">rathorrajeev089@gmail.com</a></div><div><span class="detail-label">WhatsApp</span><a href="https://wa.me/918964076171" target="_blank" rel="noopener">+91 8964076171</a></div></div></aside>
 <section class="form-card" aria-labelledby="form-heading"><h2 id="form-heading">Send an enquiry</h2><p>Fields marked with * are required.</p>
 <form id="contact-form" novalidate>
+<input type="hidden" name="idempotency_key" id="idempotency-key">
+<input type="text" name="website_url" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px">
 <div class="grid">
 <label>Full Name *<input name="fullName" autocomplete="name" maxlength="80" required></label>
 <label>Email Address *<input name="email" type="email" autocomplete="email" maxlength="120" required></label>
@@ -55,7 +57,7 @@
 <button type="button" data-request="callback">Request a Callback</button>
 <a href="https://wa.me/918964076171?text=Hello%20Cyber%20Shield" target="_blank" rel="noopener">WhatsApp Business Chat</a>
 <button type="button" id="live-chat">Live Chat</button>
-<a href="mailto:rathorrajeev089@gmail.com?subject=Cyber%20Shield%20Support%20Ticket">Create Support Ticket</a>
+<button type="button" data-request="support">Create Support Ticket</button>
 </div></section>
 </div></main>
 <a class="floating" href="https://wa.me/918964076171?text=Hello%20Cyber%20Shield" target="_blank" rel="noopener" aria-label="Chat with Cyber Shield on WhatsApp">◉</a>
@@ -63,8 +65,23 @@
 <script>
 const services=["Website Vulnerability Assessment (VA)","Web Application Penetration Testing (VAPT)","API Security Assessment","WordPress Security","Website Malware Removal","Website Security Audit","SSL Certificate Installation","Web Application Firewall (WAF) Setup","DDoS Protection Setup","Website Security Monitoring","Hacked Website Recovery","Security Configuration & Hardening","Vulnerability Remediation","Cyber Security Consultation","Business Website Development","E-commerce Website Development","Portfolio Website","College & School Website","Hospital Website","Hotel & Travel Website","Custom Web Application","WordPress Development","Frontend & Backend Development","Admin Dashboard Development","API Development & Integration","Payment Gateway Integration","Database Management","UI/UX Designing","Responsive Website Design","Website Redesigning","Logo Designing","Landing Page Design","Figma Design","Graphic Designing","Mobile-Friendly Design","Domain Registration Assistance","Cloud Hosting","VPS Management","Business Email Setup","Website Backup & Restore","Website Migration","Website Speed Optimization","Server Management","Monthly Website Maintenance","Uptime Monitoring","Search Engine Optimization (SEO)","Google Business Profile Management","Google Ads","Social Media Marketing","Content Writing","Local SEO","Website Analytics"];
 const service=document.querySelector('#service'),form=document.querySelector('#contact-form'),status=document.querySelector('#form-status'),auditFields=document.querySelectorAll('.audit-fields'),meetingField=document.querySelector('.meeting-fields');
-for(const name of services){const option=document.createElement('option');option.textContent=name;option.value=name;service.append(option)}
+const submitButton=form.querySelector('[type=submit]');
+function populateServices(entries){
+ const selected=service.value;
+ service.replaceChildren(new Option('Choose a service',''));
+ const groups=new Map();
+ for(const entry of entries){
+  if(!groups.has(entry.category)){const group=document.createElement('optgroup');group.label=entry.category;groups.set(entry.category,group);service.append(group)}
+  const option=document.createElement('option');option.textContent=entry.name;option.value=entry.name;groups.get(entry.category).append(option);
+ }
+ service.value=selected;
+}
+populateServices(services.map(name=>({name,category:'Services'})));
+fetch('/api/services/',{credentials:'same-origin'}).then(response=>{if(!response.ok)throw new Error('Service directory could not be refreshed.');return response.json()}).then(data=>populateServices(data.services)).catch(()=>{status.textContent='The service directory could not be refreshed. Current service options are still available.'});
 const requestParams=new URLSearchParams(location.search);let request=requestParams.get('request')||'general';
+function makeSubmissionKey(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)})}
+let submissionKey=makeSubmissionKey();
+document.querySelector('#idempotency-key').value=submissionKey;
 function setRequest(type){
  request=type;
  const audit=type==='audit';
@@ -75,6 +92,7 @@ function setRequest(type){
  if(audit)service.value='Website Security Audit';
  if(meeting)document.querySelector('[name=subject]').value='Free consultation request';
  if(type==='callback')document.querySelector('[name=subject]').value='Callback request';
+ if(type==='support')document.querySelector('[name=subject]').value='Support ticket request';
  if(type==='general')document.querySelector('[name=subject]').value='';
 }
 setRequest(request);
@@ -85,13 +103,33 @@ event.preventDefault();
 status.className='full status';
 if(!form.checkValidity()){status.classList.add('error');status.textContent='Please complete all required fields correctly.';form.reportValidity();return}
 if(request==='audit'&&!form.elements.authorized.checked){status.classList.add('error');status.textContent='Authorization is required before a security audit request can be prepared.';return}
-const data=Object.fromEntries(new FormData(form).entries());
-const token='CS-'+Date.now().toString(36).toUpper();
-const reference=data.reference||token;
-const body='Cyber Shield Enquiry Reference: '+reference+'\nRequest type: '+request+'\n\n'+Object.entries(data).filter(([,value])=>String(value).trim()).map(([key,value])=>key+': '+value).join('\n');
-status.className='full status';
-status.textContent='Preparing an email draft. The enquiry is not yet confirmed as saved or received.';
-location.href='mailto:rathorrajeev089@gmail.com?subject='+encodeURIComponent('Cyber Shield | '+(data.subject||'Website enquiry')+' | '+reference)+'&body='+encodeURIComponent(body);
+submitButton.disabled=true;
+status.textContent='Submitting your enquiry securely…';
+try{
+ const csrfResponse=await fetch('/api/csrf/',{credentials:'same-origin'});
+ if(!csrfResponse.ok)throw new Error('Unable to prepare a secure form request.');
+ const csrfData=await csrfResponse.json();
+ const payload=new FormData(form);
+ payload.set('request_type',request);
+ payload.set('idempotency_key',submissionKey);
+ const response=await fetch('/api/contact/',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':csrfData.csrfToken},body:payload});
+ const result=await response.json();
+ if(!response.ok){
+  const firstError=result.errors?Object.values(result.errors).flatMap(items=>items.map(item=>item.message))[0]:result.error;
+  throw new Error(firstError||'Unable to submit your enquiry.');
+ }
+ status.className='full status';
+ status.textContent='Enquiry received. Your reference number is '+result.reference+'. '+(result.emailSent?'A confirmation email has been sent.':'Email notifications are not configured; please keep this reference.');
+ form.reset();
+ submissionKey=makeSubmissionKey();
+ document.querySelector('#idempotency-key').value=submissionKey;
+ setRequest('general');
+}catch(error){
+ status.classList.add('error');
+ status.textContent=error instanceof Error?error.message:'Unable to submit your enquiry. Please try again.';
+}finally{
+ submitButton.disabled=false;
+}
 });
 </script>
 </body>

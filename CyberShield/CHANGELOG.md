@@ -1,0 +1,25 @@
+# Changelog
+
+## Django admin and business dashboard
+
+- Added a Django backend to serve the existing static public pages and provide real server-side admin authentication at `/admin/login/` and a protected dashboard at `/admin/`.
+- Added interactive owner-account initialization for `rathorrajeev089@gmail.com`; passwords are validated and hashed by Django. Added sessions/logout, one-hour emailed password reset tokens, CSRF, permission groups, and database-backed login throttling.
+- Added additive migrations and persistent models/admin management for clients, projects/tasks, employees, enquiries, consultations, callbacks, support tickets/replies, invoices/payments/expenses, security reports, project documents, internships, notifications, and website content/SEO records.
+- Added a responsive overview with database-derived counts and revenue, admin navigation, activity records, searchable/filterable CRUD, and CSV export. No sample customer or financial records are inserted.
+- Seeded the service directory from the existing public website catalog. Updated the existing Contact page form integration to retrieve active services and save validated enquiries through the CSRF-protected backend, without redesigning the form.
+- Added enquiry references, idempotent submissions, rate limiting, privacy-consent checks, pending meeting requests, authorization declarations for security audit requests, and admin notifications. Audit requests record details only; they never start testing.
+- Stored private PDF documents outside public web paths and restricted their downloads to authenticated staff.
+- Added Windows startup instructions, environment variable template, ignore rules, and documentation for backups and restoration.
+
+## Explicitly not connected
+
+- Two-factor authentication, external Search Console/Analytics/Bing APIs, public CMS or SEO publishing, live chat, client portal, automated support/project/payment emails, and online payment processing remain unimplemented.
+- SMTP delivery requires the owner to configure a verified provider. Local reset emails are written to the server terminal.
+- The production domain has not been deployed or validated; local Django `runserver` is for development only.
+
+## Render deployment configuration
+
+- Corrected the documented Render root directory to the repository's `CyberShield` application subfolder; `manage.py` and `requirements.txt` are already tracked there.
+- Added Gunicorn and WhiteNoise while retaining Django, a Python 3.14.10 pin, WhiteNoise static storage, HTTPS proxy handling, and exact-host Render `ALLOWED_HOSTS`/CSRF origin support.
+- Added a root-level Render Blueprint with `collectstatic`, startup additive migrations after the disk is mounted, the existing WSGI entry point, and persistent `/var/data` storage for SQLite and private uploads.
+- Existing local data is not automatically transferred to Render; the README requires a verified private restore before live traffic and cautions against overwriting populated production data.

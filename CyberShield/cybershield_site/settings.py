@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -7,6 +8,21 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").strip().lower() == "true"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+data_dir = Path(
+    os.environ.get(
+        "CYBERSHIELD_DATA_DIR",
+        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CyberShield",
+    )
+)
+if not SECRET_KEY and DEBUG:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    secret_file = data_dir / "django-secret.key"
+    try:
+        with secret_file.open("x", encoding="ascii") as key_file:
+            key_file.write(secrets.token_urlsafe(64))
+    except FileExistsError:
+        pass
+    SECRET_KEY = secret_file.read_text(encoding="ascii").strip()
 if not SECRET_KEY:
     raise ImproperlyConfigured(
         "Set DJANGO_SECRET_KEY before starting Cyber Shield. "
@@ -18,15 +34,28 @@ ALLOWED_HOSTS = [
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
     if host.strip()
 ]
+render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if render_hostname and render_hostname not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(render_hostname)
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+render_origin = f"https://{render_hostname}" if render_hostname else ""
+if render_origin and render_origin not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(render_origin)
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "admin_security.apps.CyberShieldAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "admin_security.apps.AdminSecurityConfig",
+    "business.apps.BusinessConfig",
 ]
 
 MIDDLEWARE = [
@@ -38,6 +67,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+if not DEBUG:
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 ROOT_URLCONF = "cybershield_site.urls"
 
@@ -59,13 +90,6 @@ TEMPLATES = [
 WSGI_APPLICATION = "cybershield_site.wsgi.application"
 ASGI_APPLICATION = "cybershield_site.asgi.application"
 
-data_dir = Path(
-    os.environ.get(
-        "CYBERSHIELD_DATA_DIR",
-        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CyberShield",
-    )
-)
-data_dir.mkdir(parents=True, exist_ok=True)
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
@@ -73,6 +97,7 @@ DATABASES = {
         "OPTIONS": {"timeout": 20},
     }
 }
+PRIVATE_FILE_ROOT = data_dir / "private"
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -87,8 +112,20 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "collected-static"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if not DEBUG
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        ),
+    },
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/admin/login/"
@@ -113,5 +150,6 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_SSL_REDIRECT = not DEBUG
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if not DEBUG else None
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG

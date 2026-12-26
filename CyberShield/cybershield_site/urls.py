@@ -4,12 +4,11 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.http import FileResponse, Http404
-from django.urls import path, reverse_lazy
+from django.urls import include, path, reverse_lazy
+from django.views.generic.base import RedirectView
 
-from admin_security.admin_site import CyberShieldAdminSite
+from business.views import private_file_download
 
-
-admin.site = CyberShieldAdminSite()
 SITE_FILES = {
     "index.html": "index.html",
     "contact.html": "contact.html",
@@ -20,6 +19,8 @@ SITE_FILES = {
 
 
 def serve_site_file(request, filename):
+    if filename not in SITE_FILES:
+        raise Http404
     file_path = Path(settings.BASE_DIR, SITE_FILES[filename])
     if not file_path.is_file():
         raise Http404
@@ -42,6 +43,13 @@ urlpatterns = [
     path("admin/reset/done/", auth_views.PasswordResetCompleteView.as_view(
         template_name="registration/password_reset_complete.html",
     ), name="admin_password_reset_complete"),
+    path("admin/login", RedirectView.as_view(url="/admin/login/", permanent=False)),
+    path(
+        "admin/private/<str:kind>/<int:pk>/download/",
+        private_file_download,
+        name="private-download",
+    ),
+    path("api/", include("business.urls")),
     path("admin/", admin.site.urls),
     path("", serve_site_file, {"filename": "index.html"}, name="home"),
     path("contact/", serve_site_file, {"filename": "contact.html"}, name="contact"),

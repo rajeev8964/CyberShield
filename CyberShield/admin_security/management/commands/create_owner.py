@@ -2,8 +2,9 @@ from getpass import getpass
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 
 OWNER_EMAIL = "rathorrajeev089@gmail.com"
@@ -36,12 +37,12 @@ class Command(BaseCommand):
         candidate = user_model(**user_data)
         try:
             validate_password(password, user=candidate)
-        except Exception as exc:
+        except ValidationError as exc:
             raise CommandError(str(exc)) from exc
 
         try:
             with transaction.atomic():
                 user_model._default_manager.create_superuser(password=password, **user_data)
-        except Exception as exc:
+        except IntegrityError as exc:
             raise CommandError(f"Unable to create the owner administrator: {exc}") from exc
         self.stdout.write(self.style.SUCCESS(f"Owner administrator created for {OWNER_EMAIL}."))

@@ -1,6 +1,14 @@
+from io import StringIO
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.http import urlsafe_base64_encode
+from django.utils.encoding import force_bytes
+from django.core.management import call_command
 
 from .models import AdminLoginThrottle
 
@@ -19,13 +27,42 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response["Location"])
 
+    @override_settings(
+        DEBUG=False,
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+        ALLOWED_HOSTS=["cybershield.onrender.com"],
+    )
+    def test_render_https_proxy_header_is_recognized(self):
+        response = self.client.get(
+            "/",
+            HTTP_HOST="cybershield.onrender.com",
+            HTTP_X_FORWARDED_PROTO="https",
+        )
+        self.assertEqual(response.status_code, 200)
+
+        redirect = self.client.get("/", HTTP_HOST="cybershield.onrender.com")
+        self.assertEqual(redirect.status_code, 301)
+        self.assertTrue(redirect["Location"].startswith("https://"))
+
+    def test_login_route_and_password_reset_link_are_available(self):
+        response = self.client.get("/admin/login")
+        self.assertIn(response.status_code, (301, 302))
+        self.assertEqual(response["Location"], "/admin/login/")
+        login_page = self.client.get("/admin/login/")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertContains(login_page, "/admin/password_reset/")
+
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(
             "/admin/login/",
             {"username": self.owner.username, "password": "Secure-test-Password-928!"},
         )
         self.assertEqual(login.status_code, 302)
-        self.assertEqual(self.client.get("/admin/").status_code, 200)
+        dashboard = self.client.get("/admin/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, "Users")
+        self.assertContains(dashboard, "Groups")
 
         logout = self.client.post("/admin/logout/")
         self.assertEqual(logout.status_code, 200)
@@ -45,6 +82,20 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(AdminLoginThrottle.objects.count(), 1)
 
+    def test_owner_setup_creates_hashed_superuser_without_public_registration(self):
+        password = "Initial-Owner-Password-481!"
+        self.owner.delete()
+        with patch(
+            "admin_security.management.commands.create_owner.getpass",
+            side_effect=[password, password],
+        ):
+            call_command("create_owner", stdout=StringIO())
+        owner = get_user_model().objects.get(email="rathorrajeev089@gmail.com")
+        self.assertTrue(owner.is_staff)
+        self.assertTrue(owner.is_superuser)
+        self.assertNotEqual(owner.password, password)
+        self.assertTrue(owner.check_password(password))
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_password_reset_uses_registered_email(self):
         response = self.client.post(
@@ -53,3 +104,29 @@ class AdminAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], reverse("admin_password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+
+        uid = urlsafe_base64_encode(force_bytes(self.owner.pk))
+        token = default_token_generator.make_token(self.owner)
+        reset_url = reverse(
+            "admin_password_reset_confirm",
+            kwargs={"uidb64": uid, "token": token},
+        )
+        first_visit = self.client.get(reset_url)
+        self.assertEqual(first_visit.status_code, 302)
+        confirm_url = first_visit["Location"]
+        self.assertEqual(self.client.get(confirm_url).status_code, 200)
+        updated = self.client.post(
+            confirm_url,
+            {
+                "new_password1": "New-Owner-Password-382!",
+                "new_password2": "New-Owner-Password-382!",
+            },
+        )
+        self.assertEqual(updated.status_code, 302)
+        self.assertTrue(
+            get_user_model().objects.get(pk=self.owner.pk).check_password(
+                "New-Owner-Password-382!"
+            )
+        )
