@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth.views import PasswordResetDoneView, PasswordResetView
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.utils import timezone
 
@@ -37,7 +38,7 @@ def _reset_throttle_keys(request):
     email = request.POST.get("email", "").strip().casefold()
     values = (
         f"password-reset-ip\0{address}",
-        f"password-reset-email\0{address}\0{email}",
+        f"password-reset-email\0{email}",
     )
     return [
         hmac.new(
@@ -51,15 +52,32 @@ def _reset_throttle_keys(request):
 
 def _consume_reset_limits(request):
     now = timezone.now()
-    attempts = []
+    ip_key, email_key = _reset_throttle_keys(request)
     with transaction.atomic():
-        for key in sorted(_reset_throttle_keys(request)):
-            attempt, _ = AdminLoginThrottle.objects.select_for_update().get_or_create(
-                key=key,
+        AdminLoginThrottle.objects.filter(
+            window_started_at__lt=now - RESET_WINDOW,
+        ).filter(
+            Q(locked_until__isnull=True) | Q(locked_until__lte=now)
+        ).delete()
+        ip_attempt = AdminLoginThrottle.objects.select_for_update().filter(key=ip_key).first()
+        if ip_attempt and ip_attempt.locked_until and ip_attempt.locked_until > now:
+            return max(1, int((ip_attempt.locked_until - now).total_seconds()))
+        email_attempt = (
+            AdminLoginThrottle.objects.select_for_update().filter(key=email_key).first()
+        )
+        if email_attempt and email_attempt.locked_until and email_attempt.locked_until > now:
+            return max(1, int((email_attempt.locked_until - now).total_seconds()))
+        if ip_attempt is None:
+            ip_attempt, _ = AdminLoginThrottle.objects.get_or_create(
+                key=ip_key,
                 defaults={"window_started_at": now},
             )
-            attempts.append(attempt)
-
+        if email_attempt is None:
+            email_attempt, _ = AdminLoginThrottle.objects.get_or_create(
+                key=email_key,
+                defaults={"window_started_at": now},
+            )
+        attempts = [ip_attempt, email_attempt]
         retry_after = max(
             (
                 int((attempt.locked_until - now).total_seconds())

@@ -54,6 +54,12 @@ class AdminAuthenticationTests(TestCase):
         login_page = self.client.get("/admin/login/")
         self.assertEqual(login_page.status_code, 200)
         self.assertContains(login_page, "/admin/password_reset/")
+        self.assertEqual(
+            login_page.context["form"].fields["username"].widget.input_type,
+            "email",
+        )
+        secure_login_page = self.client.get("/admin/login/", secure=True)
+        self.assertContains(secure_login_page, "Secure HTTPS connection")
 
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(
@@ -144,6 +150,7 @@ class AdminAuthenticationTests(TestCase):
             {"username": self.owner.username, "password": "Secure-test-Password-928!"},
         )
         self.assertEqual(existing_session.get("/admin/").status_code, 200)
+        self.owner.refresh_from_db()
 
         uid = urlsafe_base64_encode(force_bytes(self.owner.pk))
         token = default_token_generator.make_token(self.owner)
@@ -252,6 +259,37 @@ class AdminAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, 429)
         self.assertIn("Retry-After", response)
+        throttle_rows = AdminLoginThrottle.objects.count()
+        response = self.client.post(
+            reverse("admin_password_reset"),
+            {"email": "another-address@example.test"},
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(AdminLoginThrottle.objects.count(), throttle_rows)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+        EMAIL_HOST="",
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+        DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
+    )
+    def test_password_reset_email_limit_applies_across_ip_addresses(self):
+        for last_octet in range(1, 6):
+            response = self.client.post(
+                reverse("admin_password_reset"),
+                {"email": "owner@example.test"},
+                REMOTE_ADDR=f"198.51.100.{last_octet}",
+            )
+            self.assertEqual(response.status_code, 302)
+        throttle_rows = AdminLoginThrottle.objects.count()
+        response = self.client.post(
+            reverse("admin_password_reset"),
+            {"email": "owner@example.test"},
+            REMOTE_ADDR="198.51.100.10",
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(AdminLoginThrottle.objects.count(), throttle_rows)
 
     @override_settings(PASSWORD_RESET_TIMEOUT=1)
     def test_expired_reset_token_is_rejected(self):

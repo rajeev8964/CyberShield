@@ -10,9 +10,8 @@ class AdminLoginForm(AdminAuthenticationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].label = "Email address"
-        self.fields["username"].widget.attrs.update(
-            {
-                "type": "email",
+        self.fields["username"].widget = forms.EmailInput(
+            attrs={
                 "autocomplete": "username",
                 "autocapitalize": "none",
                 "spellcheck": "false",

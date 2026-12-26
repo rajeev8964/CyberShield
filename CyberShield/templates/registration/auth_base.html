@@ -116,6 +116,15 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   outline-offset: 3px;
 }
 .auth-scene { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.auth-scene::before {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse at 30% 35%, rgba(32, 132, 237, .2), transparent 38%),
+    radial-gradient(ellipse at 72% 68%, rgba(20, 190, 210, .13), transparent 36%);
+  content: "";
+  animation: ambient-pan 22s ease-in-out infinite alternate;
+}
 .auth-particle {
   position: absolute;
   width: 5px;
@@ -310,6 +319,7 @@ h1 { margin: 0; font-size: clamp(25px, 6vw, 32px); line-height: 1.18; letter-spa
 @keyframes card-enter { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes card-shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
 @keyframes particle-drift { to { transform: translate3d(22px, -28px, 0); opacity: .25; } }
+@keyframes ambient-pan { to { transform: translate3d(3%, -2%, 0) scale(1.04); opacity: .65; } }
 @keyframes logo-glow { 50% { filter: drop-shadow(0 0 13px var(--glow)); } }
 @keyframes orbit { to { transform: rotate(360deg); } }
 @keyframes scan { to { transform: translateY(38px); opacity: .25; } }
