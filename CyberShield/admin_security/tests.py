@@ -1,11 +1,14 @@
+import json
 from io import StringIO
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
 from django.core import mail
+from django.core.mail import EmailMultiAlternatives
 from django.core.management import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -15,6 +18,7 @@ from django.core.management import call_command
 
 from business.models import AdminActivity
 
+from .email_backend import EmailDeliveryError, ResendEmailBackend
 from .models import AdminAccountProfile, AdminLoginThrottle
 from .views import email_delivery_state
 
@@ -160,6 +164,7 @@ class AdminAuthenticationTests(TestCase):
         EMAIL_HOST_USER="test-sender",
         EMAIL_HOST_PASSWORD="test-only",
         EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        EMAIL_SENDER_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
         ALLOWED_HOSTS=["cybershield.test", "testserver"],
     )
@@ -268,6 +273,7 @@ class AdminAuthenticationTests(TestCase):
         EMAIL_HOST_USER="test-sender",
         EMAIL_HOST_PASSWORD="test-only",
         EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        EMAIL_SENDER_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
     )
     def test_password_reset_does_not_send_to_nonstaff_or_inactive_accounts(self):
@@ -333,10 +339,20 @@ class AdminAuthenticationTests(TestCase):
         EMAIL_HOST_USER="",
         EMAIL_HOST_PASSWORD="",
         EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        EMAIL_SENDER_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
     )
     def test_configured_transactional_backend_does_not_require_smtp_settings(self):
         self.assertEqual(email_delivery_state(), "configured")
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="test-resend-key",
+        EMAIL_SENDER_CONFIGURED=False,
+        DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
+    )
+    def test_resend_requires_an_explicit_sender_address(self):
+        self.assertEqual(email_delivery_state(), "pending")
 
     @override_settings(
         EMAIL_BACKEND="transactional_provider.EmailBackend",
@@ -344,10 +360,113 @@ class AdminAuthenticationTests(TestCase):
         EMAIL_HOST_USER="",
         EMAIL_HOST_PASSWORD="",
         EMAIL_CUSTOM_BACKEND_CONFIGURED=False,
+        EMAIL_SENDER_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
     )
     def test_unverified_transactional_backend_remains_pending(self):
         self.assertEqual(email_delivery_state(), "pending")
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="test-resend-key",
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_resend_backend_posts_branded_text_and_html_to_https_api(self):
+        response = Mock(status=202)
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = response
+        message = EmailMultiAlternatives(
+            "Password reset",
+            "Text reset link",
+            settings.DEFAULT_FROM_EMAIL,
+            ["owner@example.test"],
+        )
+        message.attach_alternative(
+            "<a href='https://cybershield.test/admin/reset/token'>Reset</a>",
+            "text/html",
+        )
+
+        with patch("admin_security.email_backend.build_opener", return_value=opener):
+            sent = ResendEmailBackend().send_messages([message])
+
+        self.assertEqual(sent, 1)
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.resend.com/emails")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-resend-key")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["to"], ["owner@example.test"])
+        self.assertEqual(payload["text"], "Text reset link")
+        self.assertIn("https://cybershield.test/admin/reset/token", payload["html"])
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="test-resend-key",
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_resend_failure_is_logged_without_response_body_or_credentials(self):
+        opener = Mock()
+        opener.open.side_effect = HTTPError(
+            "https://api.resend.com/emails",
+            503,
+            "provider rejected reset-token",
+            None,
+            None,
+        )
+        message = EmailMultiAlternatives(
+            "Password reset",
+            "Contains reset-token",
+            settings.DEFAULT_FROM_EMAIL,
+            ["owner@example.test"],
+        )
+        with patch("admin_security.email_backend.build_opener", return_value=opener):
+            with self.assertLogs("admin_security.email_backend", level="ERROR") as captured:
+                with self.assertRaises(EmailDeliveryError):
+                    ResendEmailBackend().send_messages([message])
+        logs = "\n".join(captured.output)
+        self.assertIn("HTTP 503", logs)
+        self.assertNotIn("reset-token", logs)
+        self.assertNotIn("test-resend-key", logs)
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="test-resend-key",
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_delivery_failure_does_not_confirm_account_or_email(self):
+        opener = Mock()
+        opener.open.side_effect = HTTPError(
+            "https://api.resend.com/emails",
+            503,
+            "provider rejected reset-token",
+            None,
+            None,
+        )
+        with patch("admin_security.email_backend.build_opener", return_value=opener):
+            failed_delivery = self.client.post(
+                reverse("admin_password_reset"),
+                {"email": self.owner.email},
+            )
+        unknown_address = self.client.post(
+            reverse("admin_password_reset"),
+            {"email": "unknown@example.test"},
+        )
+        self.assertRedirects(
+            failed_delivery,
+            reverse("admin_password_reset_done"),
+        )
+        self.assertRedirects(
+            unknown_address,
+            reverse("admin_password_reset_done"),
+        )
+        self.assertContains(
+            self.client.get(reverse("admin_password_reset_done")),
+            "does not confirm",
+        )
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",

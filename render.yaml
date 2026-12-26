@@ -21,3 +21,11 @@ services:
         value: 127.0.0.1,localhost
       - key: CSRF_TRUSTED_ORIGINS
         value: ""
+      - key: EMAIL_BACKEND
+        value: admin_security.email_backend.ResendEmailBackend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: PASSWORD_RESET_TIMEOUT
+        value: "900"

@@ -7,7 +7,7 @@ from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
 from django.test import Client as TestClient
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -270,3 +270,60 @@ class AdminDashboardDataTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "₹300.00")
         self.assertContains(response, "₹200.00")
+
+    def test_dashboard_search_uses_accessible_admin_search_fields(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Search results for")
+        self.assertContains(response, "Dashboard Test Client")
+
+    def test_staff_dashboard_hides_metrics_and_links_without_model_permissions(self):
+        staff_user = get_user_model().objects.create_user(
+            username="dashboard-limited-staff",
+            password="Secure-test-Password-933!",
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
+        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No business metrics are available")
+        self.assertContains(response, "No matching records were found")
+        self.assertEqual(response.context["search_results"], [])
+        self.assertNotContains(response, "Total clients")
+
+    def test_staff_dashboard_shows_only_permitted_module_data(self):
+        staff_user = get_user_model().objects.create_user(
+            username="dashboard-client-viewer",
+            password="Secure-test-Password-934!",
+            is_staff=True,
+        )
+        permission = Permission.objects.get(
+            content_type__app_label="business",
+            codename="view_client",
+        )
+        staff_user.user_permissions.add(permission)
+        self.client.force_login(staff_user)
+        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Total clients")
+        self.assertContains(response, "Clients")
+        self.assertContains(response, "Dashboard Test Client")
+        self.assertNotContains(response, "Total enquiries")
+        self.assertNotContains(response, "Enquiries")
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+        EMAIL_HOST="",
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+        DEFAULT_FROM_EMAIL="",
+        EMAIL_SENDER_CONFIGURED=False,
+    )
+    def test_dashboard_does_not_claim_unconfigured_email_is_connected(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.get("/admin/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Password reset email")
+        self.assertContains(response, "Setup required")
+        self.assertNotContains(response, "Connected</strong>")

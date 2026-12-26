@@ -1,10 +1,18 @@
 # Changelog
 
+## Admin dashboard overview
+
+- Redesigned the Django admin overview with responsive metric cards, grouped links to existing business modules, global search, company/founder branding, and a live-site shortcut.
+- Added database-derived revenue/expense trends, service demand, employee workload, security-report severity, migration status, and recent activity panels.
+- Limited dashboard metrics, search results, and module links to the signed-in user's existing model permissions; no accounts or permissions were changed.
+- Kept unconfigured integrations, email delivery verification, backups, and storage status explicitly pending or unavailable rather than showing fabricated success.
+- No database schema, public pages, login/recovery pages, or business records were changed.
+
 ## Admin account and recovery hardening
 
 - Added an interactive `create_admin_account` command for `rriscrazy@gmail.com`; it validates a privately entered password, creates an active staff-only account, and records Rajeev Rathour's Founder & CEO title without promoting existing accounts.
 - Restricted password reset email eligibility and reset-link confirmation to active staff accounts, kept generic confirmations and throttling, and recorded successful resets in the existing admin activity log.
-- Set the default reset-token lifetime to 15 minutes and added explicit configuration gating for SMTP and Django-compatible transactional email backends.
+- Set the default reset-token lifetime to 15 minutes, added a dependency-free Resend HTTPS email backend, and ensured delivery errors do not reveal account existence or claim a successful send.
 
 ## Admin authentication experience and recovery
 

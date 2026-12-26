@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from business.models import AdminActivity
 
+from .forms import PasswordResetDeliveryError
 from .models import AdminLoginThrottle
 
 
@@ -28,18 +29,35 @@ def email_delivery_state():
     if backend.endswith(".console.emailbackend"):
         return "console" if settings.DEBUG else "pending"
 
+    if backend.endswith(".resendemailbackend"):
+        return (
+            "configured"
+            if (
+                settings.RESEND_API_KEY.strip()
+                and settings.EMAIL_SENDER_CONFIGURED
+                and settings.DEFAULT_FROM_EMAIL.strip()
+            )
+            else "pending"
+        )
+
     if backend.endswith(".smtp.emailbackend"):
         required_settings = (
             settings.EMAIL_HOST,
             settings.EMAIL_HOST_USER,
             settings.EMAIL_HOST_PASSWORD,
-            settings.DEFAULT_FROM_EMAIL,
         )
-        return "configured" if all(value.strip() for value in required_settings) else "pending"
+        return (
+            "configured"
+            if all(value.strip() for value in required_settings)
+            and settings.EMAIL_SENDER_CONFIGURED
+            and settings.DEFAULT_FROM_EMAIL.strip()
+            else "pending"
+        )
 
     if (
         backend.endswith(".dummy.emailbackend")
         or not settings.EMAIL_CUSTOM_BACKEND_CONFIGURED
+        or not settings.EMAIL_SENDER_CONFIGURED
         or not settings.DEFAULT_FROM_EMAIL.strip()
     ):
         return "pending"
@@ -138,7 +156,10 @@ class AdminPasswordResetView(PasswordResetView):
     def form_valid(self, form):
         if email_delivery_state() == "pending":
             return HttpResponseRedirect(self.get_success_url())
-        return super().form_valid(form)
+        try:
+            return super().form_valid(form)
+        except PasswordResetDeliveryError:
+            return HttpResponseRedirect(self.get_success_url())
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -153,6 +174,7 @@ class AdminPasswordResetDoneView(PasswordResetDoneView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["email_delivery_state"] = email_delivery_state()
+        context["support_email"] = settings.DEFAULT_FROM_EMAIL
         return context
 
 

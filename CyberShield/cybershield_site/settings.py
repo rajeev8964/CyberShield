@@ -136,20 +136,26 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/admin/login/"
-EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND", "").strip() or (
-    "django.core.mail.backends.console.EmailBackend"
-    if DEBUG
-    else "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = (
+    os.environ.get("EMAIL_BACKEND", "").strip()
+    or os.environ.get("DJANGO_EMAIL_BACKEND", "").strip()
+    or (
+        "django.core.mail.backends.console.EmailBackend"
+        if DEBUG
+        else "django.core.mail.backends.smtp.EmailBackend"
+    )
 )
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() == "true"
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 EMAIL_CUSTOM_BACKEND_CONFIGURED = (
     os.environ.get("EMAIL_CUSTOM_BACKEND_CONFIGURED", "false").strip().lower() == "true"
 )
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cyber Shield <admin@localhost>")
+EMAIL_SENDER_CONFIGURED = bool(os.environ.get("DEFAULT_FROM_EMAIL", "").strip())
 
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
