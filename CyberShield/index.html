@@ -1,0 +1,305 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Cyber Shield | Web Design, Development & Security</title><link rel=icon href=logo.svg>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth;color-scheme:light}body{margin:0;background:#f5faff;color:#092049;font:16px Arial,sans-serif}main{overflow:hidden}header,footer{border-bottom:1px solid #d7e6fa}section{border-top:1px solid #d7e6fa;padding:74px 0}.wrap{width:88%;max-width:1220px;margin:auto}header .wrap,footer .wrap,nav,.brand,.actions,.row{display:flex;align-items:center;gap:28px}header .wrap,footer .wrap,.row{justify-content:space-between}header .wrap{height:84px}.brand{gap:11px;font-size:21px;font-weight:800;letter-spacing:1px}.brand img{width:38px}span,small,a:hover,nav a:first-child{color:#005cca}a{color:inherit;text-decoration:none}nav{font-size:15px;color:#33496b;gap:36px}button,.btn{font:600 15px Arial;cursor:pointer;border:1px solid #b3cdec;border-radius:9px;padding:16px 22px;background:#fff;color:#092049;display:inline-flex;align-items:center;justify-content:center;gap:15px}button:hover,.btn:hover{border-color:#50dfff;filter:brightness(.96)}.blue{background:linear-gradient(110deg,#0548d4,#0067dd);border-color:#3688ff;box-shadow:0 6px 30px #0066ff26}header button{padding:12px 19px}i{font:normal 20px/1 Arial}.hero{position:relative;padding:clamp(76px,7.6vw,120px) 0}.art{position:absolute;width:69%;right:-12%;top:50%;transform:translateY(-50%);mix-blend-mode:multiply;mask-image:radial-gradient(ellipse,#000 50%,transparent 72%);pointer-events:none}.copy{position:relative}small{font:bold 12px monospace;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:12px}small:before{content:"";width:30px;height:2px;background:#0082dd}h1{font-size:clamp(52px,5.55vw,79px);letter-spacing:-.052em;line-height:1.055;margin:24px 0}h1 span{background:linear-gradient(95deg,#0082bf,#0743dc);background-clip:text;color:transparent}p{color:#435876;line-height:1.65}.hero p{font-size:18px;max-width:min(48%,510px)}.actions{gap:14px;margin-top:32px}section:nth-of-type(1){background:#edf6ff}h2{font-size:clamp(32px,3.35vw,50px);letter-spacing:-.045em;margin:14px 0 34px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}article,details,dialog{padding:28px;border-radius:15px;background:linear-gradient(125deg,#fff,#f9fcff);border:1px solid #cfdef2}article{display:flex;flex-direction:column;align-items:start}article p{flex:1;margin-top:0}h3{font-size:23px;letter-spacing:-.6px;margin:22px 0 12px}article svg{width:43px;height:43px;stroke:#0763df;fill:none;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}article button,footer button{background:none;color:#005bcc;border:none;padding:8px 0}b{font-size:24px;margin:8px 0}details{margin:12px 0;padding:22px}summary{cursor:pointer;font-weight:bold}footer .wrap{padding:34px 0;flex-wrap:wrap}dialog{width:min(92%,480px);color:#092049}dialog::backdrop{background:#010613cc;backdrop-filter:blur(6px)}select,textarea,input{display:block;width:100%;margin:8px 0 18px;padding:12px;background:#f7fbff;border:1px solid #b5cbe5;border-radius:6px;font:16px Arial}dialog h2{margin:0;font-size:30px}#menu{display:none}
+@media(max-width:900px){nav{display:none}#menu{display:block;padding:9px}nav.open{display:grid;position:absolute;top:74px;left:0;background:#fff;width:100%;padding:24px;z-index:3;gap:22px}header .wrap{gap:10px;height:74px}header .blue{margin-left:auto}.grid{grid-template-columns:1fr}.art{width:65%}.hero p{font-size:16px}}
+@media(max-width:730px){.hero{padding:50px 0 0}.art{position:relative;transform:none;right:auto;width:124%;margin:20px -12% 0;display:block}.hero p{max-width:100%}.brand{font-size:16px;gap:6px}.brand img{width:30px}header button,.actions>*{font-size:13px;padding:13px 11px;gap:7px}header i{display:none}small{font-size:10px;letter-spacing:1px}h1{font-size:10vw;margin:20px 0}.actions{gap:9px;margin-top:24px}section{padding:48px 0}footer .wrap{gap:16px}footer p{width:100%;margin:0}}
+
+header,footer{background:#fff}
+.brand img{filter:brightness(.74) saturate(1.7)}
+.blue{color:white}
+.hero:before{content:"";position:absolute;inset:0 calc(50% - 50vw);background:radial-gradient(ellipse at 81% 49%,#c9e9ff88,transparent 55%),linear-gradient(110deg,#fff,#eaf5ff);pointer-events:none}
+article,details{box-shadow:0 9px 30px #1b569909}
+dialog::backdrop{background:#112e5370}
+header{position:sticky;top:0;z-index:10}html{scroll-padding-top:85px}nav{gap:24px}nav a:first-child{color:inherit}nav a:hover{color:#005cca}nav details{position:relative;padding:0;border:none;background:none;box-shadow:none;margin:0}nav summary{font-weight:normal;list-style:none}nav summary:after{content:" ⌄"}nav details div{position:absolute;top:32px;left:-18px;background:white;padding:10px;border:1px solid #dae8fc;border-radius:14px;box-shadow:0 15px 40px #12346120;width:248px}nav details a{display:block;padding:12px;border-radius:8px}nav details a:hover{background:#eef7ff}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:28px}.split article{padding:34px}.split h2{font-size:32px;margin:14px 0}li{line-height:1.6;margin-bottom:12px;color:#435876}ul{padding-left:18px}li::marker{color:#0061ee}article a,.link{color:#005cca;font-weight:bold}section:nth-of-type(odd){background:#edf6ff}section{padding:62px 0}.mock{width:100%;height:200px;border-radius:10px;overflow:hidden;padding:22px;position:relative;background:#123e39;color:#fffae2;font:italic 28px Georgia}.mock em{display:block;font:11px monospace;letter-spacing:2px;margin-bottom:28px}.mock:after{content:"";position:absolute;right:7%;bottom:-10%;background:linear-gradient(130deg,#fff,#c6ec89);height:75%;width:32%;border-radius:100% 0 100% 0;transform:rotate(-12deg)}.sky{background:#d6ecff;color:#102d54}.sky:after{background:linear-gradient(135deg,#487dc4,#133262);clip-path:polygon(0 100%,52% 0,100% 100%);border-radius:0;transform:none;width:55%;right:-5%}.dash{background:#161b40;color:white;font:600 24px Arial}.dash:after{width:36%;height:63%;bottom:15%;background:repeating-linear-gradient(90deg,#57dcff 0 12%,transparent 12% 20%);clip-path:polygon(0 75%,20% 75%,20% 40%,40% 40%,40% 56%,60% 56%,60% 22%,80% 22%,80% 0,100% 0,100% 100%,0 100%);border-radius:0;transform:none}.mock strong{position:relative;z-index:1}.mock+h3{margin-bottom:4px}.inline{display:flex;gap:12px;flex-wrap:wrap}.inline button{padding:12px 16px}.contact{background:linear-gradient(120deg,#0639a9,#0065dd)!important;color:white}.contact p,.contact small,.contact a{color:white}.contact a{text-decoration:underline}.contact small:before{background:white}.contact .inline{margin-top:24px}.contact button{color:#0645ad;background:white}.initial{background:#d7edff;border-radius:30px;padding:14px;font:bold 20px Arial}dialog{max-height:90dvh;width:min(96%,550px)}dialog p{font-size:14px}dialog input,dialog textarea,dialog select{margin-bottom:12px;padding:9px}dialog .row button{padding:9px 13px}dialog [role=status]:empty{display:none}footer a{font-size:14px}.copy{z-index:1}.hero .actions{flex-wrap:wrap}.hero .btn{background:white}
+@media(max-width:1080px){nav{display:none}#menu{display:block;padding:9px}header .blue{margin-left:auto}nav.open{display:grid;position:absolute;top:100%;left:0;width:100%;padding:22px 6%;background:white;max-height:80dvh;overflow:auto;gap:18px;box-shadow:0 15px 30px #14327122}nav details div{position:static;box-shadow:none;border:0;width:100%;padding:6px 0 0}}
+@media(max-width:900px){.split{grid-template-columns:1fr}.split article{padding:24px}.hero .actions{max-width:50%}.mock{max-width:480px}}
+@media(max-width:730px){.hero .actions{max-width:none}section{padding:42px 0}.split h2{font-size:27px}.hero .actions>*{padding:13px 10px;font-size:13px}dialog{padding:18px}.contact a{overflow-wrap:anywhere}}
+
+.searchbar{display:flex;max-width:650px;gap:10px}.searchbar input{margin:0;background:white;border-color:#b2cde9;padding:14px;min-width:0}.searchbar button{background:white;color:#0754ae}
+.directory{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;align-items:start;margin-top:30px}
+.jump{position:sticky;top:105px;display:grid;gap:6px}.jump a{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 12px;border-radius:10px;font-size:15px;font-weight:600}.jump a:hover,.jump a.current{color:#0347bc;background:#d9edff}.jump span{background:white;padding:4px 8px;font-size:13px;border-radius:10px}
+.catalog{background:white;padding:26px;margin-bottom:18px;scroll-margin-top:14px;display:block}.catalog:target{border-color:#4385ec}.catalog h3{margin:0 0 20px}.offerings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}.offerings button{border-top:1px solid #e0ebfa;border-radius:0;color:#244264;text-align:left;padding:15px 5px;font:500 16px/1.45 Arial;justify-content:space-between}.offerings i{color:#0067d5}.offerings button:hover,.offerings button:focus-visible{background:#eff7ff;color:#004dc6;filter:none}
+[hidden]{display:none!important}nav details div{width:292px;max-width:100%}
+@media(min-width:1081px){nav details div{max-width:none}}
+@media(max-width:960px){.directory{display:block}.jump{position:static;display:flex;flex-wrap:wrap;margin-bottom:18px}.jump a{background:white;padding:8px;font-size:14px}}
+@media(max-width:650px){.offerings{grid-template-columns:1fr}.catalog{padding:19px}.catalog h3{font-size:21px}.jump a{font-size:13px}.offerings button{font-size:15px}dialog select{max-width:100%}}
+#plans{margin:26px 0;gap:16px}
+#plans article{padding:22px;display:block;border-top:3px solid #2787ff}
+#plans article:last-child{border-top-color:#008f9b}
+#plans h3{font-size:21px;margin:14px 0 22px}
+#plans button{width:100%;border-top:1px solid #dce8f6;border-radius:0;padding:15px 0;display:grid;grid-template-columns:1fr auto 15px;gap:9px;text-align:left;font-size:15px;line-height:1.4;color:#233f63}
+#plans button:hover,#plans button:focus-visible{background:#eff7ff;color:#0547b4;filter:none}
+#plans strong{font-size:17px;color:#0056c8;text-align:right}#plans strong span{font-size:12px;font-weight:500;color:#3d5776}
+#plans i{color:#0966dc;font-size:17px}
+#priceNote{font-weight:bold;color:#0549ae;background:#e8f3ff;padding:10px;border-radius:8px}
+@media(max-width:1150px){#plans{grid-template-columns:1fr}#plans article{padding:20px}}
+@media(max-width:460px){#plans strong span{display:block}#plans button{font-size:14px}}
+
+#footer{background:linear-gradient(125deg,#f0f7ff,#fff 64%);border:0}
+#footer .wrap{display:block;padding:0}
+.footgrid{display:grid;grid-template-columns:1.35fr 1fr 1.1fr 1.2fr;gap:36px;padding:56px 0 44px}
+.footgrid h3{margin:6px 0 17px;font-size:17px;letter-spacing:-.3px}
+.footgrid p,.footgrid a:not(.brand),.footbase{font:14px/1.55 Arial,sans-serif;color:#405879}
+.footgrid p{margin:0 0 9px}
+.footgrid .identity p{margin:17px 0 10px;max-width:235px;font-size:15px}
+.footgrid a:not(.brand){display:block;width:fit-content;max-width:100%;margin:9px 0}
+.footgrid .brand{font-size:20px;width:fit-content}
+.footgrid button{color:#005cca;gap:8px}
+.footgrid a.footmail{color:#005cca;overflow-wrap:anywhere}
+#footer a:not(.brand):hover,#footer button:hover{color:#0049bd;text-decoration:underline;text-underline-offset:4px}
+.footbase{border-top:1px solid #d5e3f3;padding:23px 0;display:flex;align-items:center;gap:25px;flex-wrap:wrap;font-size:13px}
+.footbase div{margin-right:auto}.footbase a:last-child{color:#005cca;font-weight:bold}
+@media(max-width:980px){.footgrid{grid-template-columns:1fr 1fr;gap:28px}}
+@media(max-width:600px){.footgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:21px 14px;padding:34px 0 22px}.identity,.footgrid>div:last-child,.footbase div{grid-column:1/-1;width:100%}.footgrid .identity p{max-width:none}.footbase{gap:12px 24px}.footgrid a:not(.brand){font-size:13px;margin:12px 0}.footgrid h3{margin-bottom:12px}}
+.founder{display:flex;align-items:center;flex-wrap:wrap;gap:22px;margin:12px 0 24px}.founder img{border-radius:18px;width:clamp(148px,13vw,180px);height:auto;aspect-ratio:1;box-shadow:0 6px 22px #104d9914}.founder h3{margin:0 0 7px}.founder strong{color:#005cca}.founder p{font-size:15px;margin:10px 0 0}@media(max-width:550px){.founder{flex-direction:column;align-items:flex-start;gap:16px}.founder img{width:180px;max-width:100%}}@media(max-width:410px){header .wrap{width:94%;gap:5px}header .brand{font-size:14px;letter-spacing:.4px;white-space:nowrap}header .brand img{width:26px}header .blue{padding:11px 8px;white-space:nowrap}}
+</style>
+<header><div class=wrap><a class=brand href="#home"><img src=logo.svg alt=""><div>CYBER <span>SHIELD</span></div></a><nav><a href="#home">Home</a><details><summary>Services</summary><div><a href="#services">Our Services</a><a href="#security">Cyber Security Services</a><a href="#development">Website Development Services</a><a href="#design">Website Designing Services</a><a href="#hosting">Hosting &amp; Maintenance Services</a><a href="#marketing">Digital Marketing Services</a><a href="#audit">Request a Security Audit</a></div></details><a href="#pricing">Pricing & Packages</a><details><summary>Our Work</summary><div><a href="#portfolio">Portfolio</a><a href="#cases">Case Studies</a><a href="#testimonials">Client Testimonials</a></div></details><details><summary>Company</summary><div><a href="#about">About Us</a><a href="#team">Our Team</a><a href="#careers">Careers & Internships</a><a href="#blog">Blog & Security Research</a><a href="#faq">FAQs</a><a href="./contact.html">Contact Us</a><a href="#consultation">Book a Free Consultation</a></div></details><a href="./contact.html">Contact Us</a></nav><button class=blue onclick="requestForm(1)">Let’s Talk <i>↗</i></button><button id=menu aria-expanded=false aria-label="Toggle menu">☰</button></div></header>
+<main id=home><div class="hero wrap"><div class=copy><small>Cybersecurity & web development</small><h1>We Design.<br>We Develop.<br><span>We Secure.</span></h1><p>Cyber Shield builds fast, custom websites and helps protect your business with security reviews, monitoring and ongoing care.</p><div class=actions><button class=blue onclick="start()">Start a Project <i>↗</i></button><button class=btn onclick="requestForm(2)">Request a Security Audit</button></div></div><img class=art src=shield.png alt="Blue glass shield with a luminous heartbeat"></div>
+<section id=services><div class=wrap><small>Our services</small><h2>Find a service</h2>
+<div class="searchbar"><input type=search id=lookup aria-label="Search services" placeholder="Search 52 services, e.g. WordPress, logo or SEO"><button id=resetSearch>Clear</button></div>
+<p id=countText aria-live=polite>52 services across 5 categories. Select a service to start an enquiry.</p>
+<div class=directory><div class=jump><a href="#security">Cyber Security <span>14</span></a><a href="#development">Website Development <span>13</span></a><a href="#design">Website Designing <span>8</span></a><a href="#hosting">Hosting &amp; Maintenance <span>10</span></a><a href="#marketing">Digital Marketing <span>7</span></a></div><div id=cards><article class="catalog" id="security"><h3>Cyber Security Services</h3><div class="offerings"><button type="button" data-offer="Website Vulnerability Assessment (VA)">Website Vulnerability Assessment (VA)<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Web Application Penetration Testing (VAPT)">Web Application Penetration Testing (VAPT)<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="API Security Assessment">API Security Assessment<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="WordPress Security">WordPress Security<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Malware Removal">Website Malware Removal<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Security Audit">Website Security Audit<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="SSL Certificate Installation">SSL Certificate Installation<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Web Application Firewall (WAF) Setup">Web Application Firewall (WAF) Setup<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="DDoS Protection Setup">DDoS Protection Setup<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Security Monitoring">Website Security Monitoring<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Hacked Website Recovery">Hacked Website Recovery<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Security Configuration &amp; Hardening">Security Configuration &amp; Hardening<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Vulnerability Remediation">Vulnerability Remediation<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Cyber Security Consultation">Cyber Security Consultation<i aria-hidden="true">↗</i></button>
+</div><p>Testing requires written permission and an agreed scope.</p><button onclick="requestForm(2)">Request a Security Audit ↗</button></article><article class="catalog" id="development"><h3>Website Development Services</h3><div class="offerings"><button type="button" data-offer="Business Website Development">Business Website Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="E-commerce Website Development">E-commerce Website Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Portfolio Website">Portfolio Website<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="College &amp; School Website">College &amp; School Website<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Hospital Website">Hospital Website<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Hotel &amp; Travel Website">Hotel &amp; Travel Website<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Custom Web Application">Custom Web Application<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="WordPress Development">WordPress Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Frontend &amp; Backend Development">Frontend &amp; Backend Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Admin Dashboard Development">Admin Dashboard Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="API Development &amp; Integration">API Development &amp; Integration<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Payment Gateway Integration">Payment Gateway Integration<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Database Management">Database Management<i aria-hidden="true">↗</i></button>
+</div></article><article class="catalog" id="design"><h3>Website Designing Services</h3><div class="offerings"><button type="button" data-offer="UI/UX Designing">UI/UX Designing<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Responsive Website Design">Responsive Website Design<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Redesigning">Website Redesigning<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Logo Designing">Logo Designing<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Landing Page Design">Landing Page Design<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Figma Design">Figma Design<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Graphic Designing">Graphic Designing<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Mobile-Friendly Design">Mobile-Friendly Design<i aria-hidden="true">↗</i></button>
+</div></article><article class="catalog" id="hosting"><h3>Hosting &amp; Maintenance Services</h3><div class="offerings"><button type="button" data-offer="Domain Registration Assistance">Domain Registration Assistance<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Cloud Hosting">Cloud Hosting<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="VPS Management">VPS Management<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Business Email Setup">Business Email Setup<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Backup &amp; Restore">Website Backup &amp; Restore<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Migration">Website Migration<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Speed Optimization">Website Speed Optimization<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Server Management">Server Management<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Monthly Website Maintenance">Monthly Website Maintenance<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Uptime Monitoring">Uptime Monitoring<i aria-hidden="true">↗</i></button>
+</div></article><article class="catalog" id="marketing"><h3>Digital Marketing Services</h3><div class="offerings"><button type="button" data-offer="Search Engine Optimization (SEO)">Search Engine Optimization (SEO)<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Google Business Profile Management">Google Business Profile Management<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Google Ads">Google Ads<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Social Media Marketing">Social Media Marketing<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Content Writing">Content Writing<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Local SEO">Local SEO<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Website Analytics">Website Analytics<i aria-hidden="true">↗</i></button>
+</div></article><p hidden id=emptyResult>No matches. Try a shorter term or <button onclick="start()">Tell us what you need ↗</button></p></div></div></div></section>
+<section id=pricing><div class=wrap><small>Starting prices</small><h2>Pricing & Packages</h2><p>Choose a service to prepare a quote request. All prices are starting rates.</p><div class=grid id=plans></div><p>We confirm scope and fees before work begins. Domains, hosting and paid tools are quoted separately.</p></div></section>
+<section id=portfolio><div class=wrap><small>Concept projects</small><h2>Portfolio</h2><div class=grid>
+<article><div class=mock><em>LEAF & LOAM</em><strong>Grow your<br>indoors.</strong></div><h3>Plant store</h3><p>Storefront concept with light and watering filters for first-time buyers.</p><a href="#cases">Read the design case ↓</a></article>
+<article><div class="mock sky"><em>RIDGE ROUTES</em><strong>Head for<br>the hills.</strong></div><h3>Travel booking</h3><p>Mobile trip planner concept with pickup details and a quote request.</p><a href="#travel">Read the booking case ↓</a></article>
+<article><div class="mock dash"><em>SHIELD / OPS</em><strong>Service<br>overview</strong></div><h3>Maintenance dashboard</h3><p>Dashboard concept for tracking backups, downtime and site updates.</p><a href="#ops">Read the maintenance case ↓</a></article></div></div></section>
+<section id=cases><div class=wrap><small>Illustrative scenarios · No client results</small><h2>Case Studies</h2>
+<details open><summary>Leaf & Loam — Helping shoppers choose a plant</summary><p>Shoppers know how much sun their room gets but may not know plant names. The proposed catalogue starts with room light, then lets visitors narrow results by watering frequency. A usability test would ask a first-time shopper to find a low-light plant and check its care instructions before checkout.</p></details>
+<details id=travel><summary>Ridge Routes — Making trip enquiries easier on mobile</summary><p>A travel operator needs a pickup point, date and passenger count to quote accurately. The proposed form groups these fields on one screen, repeats the route before submission and lets customers change the date without losing their details. Test with a return journey and an incomplete pickup address.</p></details>
+<details id=ops><summary>Shield Ops — Distinguishing completed backups from verified restores</summary><p>A business owner sees a completed backup but cannot tell when it was last restored. The dashboard separates the last backup time from the last successful restore test. Review the concept with a simulated missed backup and check whether the owner can identify the next action.</p></details></div></section>
+<section id=about><div class=wrap><small>About Us</small><h2>Based in Gwalior, built for small businesses</h2><p>We help businesses launch their first website, improve an existing one and keep it running. We agree on the scope with you, share work for review and hand over the site with clear instructions.</p></div></section>
+<section><div class="wrap split"><article id=team><small>People</small><h2>Our Team</h2><div class="founder"><img src="rajeev-rathour.png" alt="Rajeev Rathour" width="180" height="180"><div><h3>Rajeev Rathour</h3><strong>Founder &amp; CEO</strong><p>Web application security<br>Gwalior, Madhya Pradesh</p></div></div><a href="/contact/">Get in touch ↗</a></article>
+<article id=testimonials><small>Client feedback</small><h2>Client Testimonials</h2><p>We have no published testimonials yet. Worked with Cyber Shield? Share what you asked us to do and how the project went. We’ll ask for your approval before publishing a quote.</p><button onclick="requestForm(4)">Share feedback ↗</button></article></div></section>
+<section id=blog><div class=wrap><small>Field notes</small><h2>Blog & Security Research</h2>
+<details><summary>Before launch · Who owns your domain?</summary><p>Write down which account manages the domain, who receives renewal reminders and which person can recover access. Confirm that the business can sign in independently of its developer. Assign a backup contact and put the renewal date on the team calendar.</p></details>
+<details><summary>Website care · A practical backup rehearsal</summary><p>Pick a recent backup and restore it to a separate test environment with outgoing emails and payment actions disabled. Compare a few recent pages, images and records with the original. Record the time required, gaps found and who will run the next rehearsal.</p></details>
+<details><summary>Research notebook · Measuring form usability</summary><p>Compare two versions of the same enquiry form using fictional data. Ask participants to correct a missed field on mobile. Record completion time, repeated errors and whether previous answers survive. Report the sample size and limitations alongside any conclusions. This is a study plan.</p></details></div></section>
+<section id=careers><div class=wrap><small>Join Cyber Shield</small><h2>Careers & Internships</h2><p>No open roles are listed right now. Register interest in web development, UI/UX or cybersecurity for future opportunities. Include your availability and a public portfolio link.</p><button class=blue onclick="requestForm(3)">Register interest ↗</button></div></section>
+<section id=faq><div class=wrap><small>Common questions</small><h2>FAQs</h2>
+<details><summary>Can you work on my existing website?</summary><p>Yes. Tell us what platform you use and what needs to change. We can plan a redesign, review security or set up maintenance.</p></details>
+<details><summary>What happens during a security review?</summary><p>We agree on the systems, dates and permitted checks in writing. You receive a prioritized report with recommended fixes. Remediation and retesting can be scoped separately.</p></details>
+<details><summary>How do I get a quote?</summary><p>Use Start a Project to prepare a brief. Open the email draft, review it and press Send in your email app. We’ll confirm the scope before quoting.</p></details></div></section><section><div class="wrap split">
+<article id=consultation><small>Talk to us</small><h2>Book a Free Consultation</h2><p>Tell us about your project and suggest a date and time in India Standard Time. We’ll confirm availability by email.</p><button onclick="requestForm(1)">Choose a preferred time ↗</button></article>
+<article id=audit><small>Scope a review</small><h2>Request a Security Audit</h2><p>Share your website address and review goals. Testing begins only after written authorization and scope approval.</p><button onclick="requestForm(2)">Start audit request ↗</button></article></div></section>
+<footer id="footer">
+<div class="wrap">
+<div class="footgrid">
+<div class="identity"><a class="brand" href="#home"><img src="logo.svg" alt=""><div>CYBER <span>SHIELD</span></div></a>
+<p>We design, build and protect websites for businesses.</p>
+<button type="button" onclick="start()">Start a Project <i aria-hidden="true">↗</i></button></div>
+<div><h3>Company</h3>
+<a href="#about">About Us</a><a href="#portfolio">Portfolio</a><a href="#cases">Case Studies</a><a href="#blog">Blog &amp; Research</a><a href="#careers">Careers &amp; Internships</a></div>
+<div><h3>Services</h3>
+<a href="#security">Cyber Security</a><a href="#development">Website Development</a><a href="#design">Website Design</a><a href="#hosting">Hosting &amp; Maintenance</a><a href="#marketing">Digital Marketing</a></div>
+<div><h3>Get in touch</h3><a class="footmail" href="mailto:rathorrajeev089@gmail.com">rathorrajeev089@gmail.com</a><p>Gwalior, Madhya Pradesh, India</p>
+<a href="#pricing">Pricing &amp; Packages</a><a href="#consultation">Free Consultation</a><a href="#audit">Request a Security Audit</a></div>
+</div>
+<div class="footbase"><div>© 2026 Cyber Shield. All rights reserved.</div><a href="#faq">FAQs</a><a href="#home">Back to top ↑</a></div>
+</div></footer>
+<dialog><form><div class=row><h2 id=heading>Project brief</h2><button type=button aria-label="Close" onclick="this.closest('dialog').close()">×</button></div>
+<p>Review the draft and press Send in your email app. Leave out passwords, private data and security findings.</p>
+<label>Your name<input required name="Name" maxlength=80 autocomplete=name pattern=".*\S.*"></label>
+<label>Email<input required name="Email" type=email maxlength=120 autocomplete=email></label>
+<label id=category>Service<select name="Service" id=service><option>Help me choose</option><option>Website Development</option><option>Cyber Security</option><option>Hosting &amp; Maintenance</option><optgroup label="Cyber Security"><option>Website Vulnerability Assessment (VA)</option><option>Web Application Penetration Testing (VAPT)</option><option>API Security Assessment</option><option>WordPress Security</option><option>Website Malware Removal</option><option>Website Security Audit</option><option>SSL Certificate Installation</option><option>Web Application Firewall (WAF) Setup</option><option>DDoS Protection Setup</option><option>Website Security Monitoring</option><option>Hacked Website Recovery</option><option>Security Configuration &amp; Hardening</option><option>Vulnerability Remediation</option><option>Cyber Security Consultation</option></optgroup><optgroup label="Website Development"><option>Basic Website Development</option><option>Business Website Development</option><option>E-commerce Website Development</option><option>Portfolio Website</option><option>College &amp; School Website</option><option>Hospital Website</option><option>Hotel &amp; Travel Website</option><option>Custom Web Application</option><option>WordPress Development</option><option>Frontend &amp; Backend Development</option><option>Admin Dashboard Development</option><option>API Development &amp; Integration</option><option>Payment Gateway Integration</option><option>Database Management</option></optgroup><optgroup label="Website Designing"><option>UI/UX Designing</option><option>Responsive Website Design</option><option>Website Redesigning</option><option>Logo Designing</option><option>Landing Page Design</option><option>Figma Design</option><option>Graphic Designing</option><option>Mobile-Friendly Design</option></optgroup><optgroup label="Hosting &amp; Maintenance"><option>Domain Registration Assistance</option><option>Cloud Hosting</option><option>VPS Management</option><option>Business Email Setup</option><option>Website Backup &amp; Restore</option><option>Website Migration</option><option>Website Speed Optimization</option><option>Server Management</option><option>Monthly Website Maintenance</option><option>Uptime Monitoring</option></optgroup><optgroup label="Digital Marketing"><option>Search Engine Optimization (SEO)</option><option>Google Business Profile Management</option><option>Google Ads</option><option>Social Media Marketing</option><option>Content Writing</option><option>Local SEO</option><option>Website Analytics</option></optgroup></select></label>
+<p id=priceNote hidden></p><input type=hidden name="Starting price" id=rate disabled><div id=extra></div>
+<label><span id=promptText>Project goals</span><textarea name="Message" required rows=3 maxlength=600></textarea></label>
+<div class=inline><button class=blue>Open email draft ↗</button><button type=button id=download>Download brief ↓</button></div><p role=status></p></form></dialog>
+<script>
+const service=document.getElementById('service'),cards=document.getElementById('cards'),plans=document.getElementById('plans');
+const [heading,category,extra,promptText]=['heading','category','extra','promptText'].map(id=>document.getElementById(id));
+const searchBox=document.querySelector('#lookup'), counter=document.querySelector('#countText'),initialText=counter.textContent;
+const categories=[...cards.querySelectorAll('.catalog')];
+const jumpLinks=[...document.querySelectorAll('.jump a')];
+function filterServices(){
+ const q=searchBox.value.trim().toLowerCase().split(/\s+/);
+ let total=0;
+ categories.forEach((panel,index)=>{
+ let n=0;
+ for(const btn of panel.querySelectorAll('[data-offer]')){
+ const haystack=(panel.querySelector('h3').textContent+' '+btn.dataset.offer).toLowerCase();
+ btn.hidden=!q.every(word=>haystack.includes(word));
+ if(!btn.hidden)n++;
+ }
+ panel.hidden=jumpLinks[index].hidden=!n;
+ jumpLinks[index].querySelector('span').textContent=n;
+ total+=n;
+ });
+ document.querySelector('#emptyResult').hidden=total>0;
+ counter.textContent=searchBox.value.trim()?total+' matching service'+(total===1?'':'s'):initialText;
+}
+searchBox.oninput=filterServices;
+document.querySelector('#resetSearch').onclick=()=>{searchBox.value='';filterServices();searchBox.focus()};
+cards.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-offer]');if(!btn)return;
+ requestForm(btn.dataset.offer==='Website Security Audit'?2:5);
+ service.value=btn.dataset.offer;showRate();
+});
+navSetup();
+function navSetup(){
+ document.querySelectorAll('nav,footer').forEach(el=>el.addEventListener('click',e=>{if(e.target.closest('a')){searchBox.value='';filterServices()}}));
+ function highlight(){jumpLinks.forEach(a=>a.classList.toggle('current',a.hash===location.hash))}
+ window.addEventListener('hashchange',highlight);highlight();
+}
+const packages=[
+  [
+    "Basic Website Development",
+    "₹4,999"
+  ],
+  [
+    "Business Website",
+    "₹9,999",
+    "Business Website Development"
+  ],
+  [
+    "E-commerce Website",
+    "₹19,999",
+    "E-commerce Website Development"
+  ],
+  [
+    "Custom Web Application",
+    "₹29,999"
+  ],
+  [
+    "Website Redesign",
+    "₹4,999",
+    "Website Redesigning"
+  ],
+  [
+    "Website Security Audit",
+    "₹2,999"
+  ],
+  [
+    "Web Application VAPT",
+    "₹7,999",
+    "Web Application Penetration Testing (VAPT)"
+  ],
+  [
+    "API Security Assessment",
+    "₹7,999"
+  ],
+  [
+    "Malware Removal",
+    "₹2,999",
+    "Website Malware Removal"
+  ],
+  [
+    "Website Maintenance",
+    "₹999/month",
+    "Monthly Website Maintenance"
+  ],
+  [
+    "Security Monitoring",
+    "₹1,999/month",
+    "Website Security Monitoring"
+  ],
+  [
+    "SEO Services",
+    "₹3,999/month",
+    "Search Engine Optimization (SEO)"
+  ]
+];
+const priceNote=document.querySelector('#priceNote'),rate=document.querySelector('#rate');
+function showRate(){
+ const match=service.disabled?null:packages.find(([name,cost,option=name])=>option===service.value);
+ priceNote.hidden=rate.disabled=!match;
+ rate.value=match?match[1]:'';
+ priceNote.textContent=match?match[0]+' · From '+match[1]:'';
+}
+service.addEventListener('change',showRate);
+for(const [title,period,first,end] of [['Web development & design','Per project',0,5],['Cyber security','Per project',5,9],['Monthly plans','Recurring',9,12]]){
+ const group=document.createElement('article');
+ group.innerHTML='<small>'+period+'</small><h3>'+title+'</h3>';
+ for(const [name,cost,option=name] of packages.slice(first,end)){
+  const button=document.createElement('button');
+  button.type='button';
+  button.innerHTML='<div>'+name+'</div><strong>'+cost.replace('/month','<span>/month</span>')+'</strong><i aria-hidden="true">↗</i>';
+  button.setAttribute('aria-label',name+' starting at '+cost);
+  button.onclick=()=>{
+   requestForm(name==='Website Security Audit'?2:5);
+   service.value=option;
+   showRate();
+  };
+  group.append(button);
+ }
+ plans.append(group);
+}
+const modal=document.querySelector('dialog'),nav=document.querySelector('nav'),form=modal.querySelector('form'),statusMsg=form.querySelector('[role=status]'),menuBtn=document.querySelector('#menu');
+function closeNav(){nav.classList.remove('open');menuBtn.setAttribute('aria-expanded','false');nav.querySelectorAll('details').forEach(d=>d.open=false)}
+menuBtn.onclick=()=>{if(nav.classList.contains('open'))closeNav();else{nav.classList.add('open');menuBtn.setAttribute('aria-expanded','true')}};
+document.addEventListener('click',e=>{
+if(e.target.closest('nav summary'))nav.querySelectorAll('details').forEach(d=>{if(!d.contains(e.target))d.open=false});
+else if(!e.target.closest('#menu'))closeNav();
+if(e.target.closest('a[href="#travel"],a[href="#ops"],a[href="#cases"]'))document.querySelector(e.target.closest('a').hash==='#cases'?'#cases details':e.target.closest('a').hash).open=true;
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNav()});
+const names=['Contact Us','Book a Free Consultation','Request a Security Audit','Careers & Internships','Client feedback','Project brief'];
+const labels=['How can we help?','What would you like to discuss?','Review goals and scope','Area of interest, availability and portfolio link','Your experience','Project goals and timeline'];
+const email='rathorrajeev089@gmail.com';
+function localIST(){return new Date(Date.now()+19860000).toISOString().slice(0,16)}
+function start(i=0){requestForm(5,i)}
+function requestForm(k,i=0){
+closeNav();form.reset();statusMsg.textContent='';heading.textContent=names[k];promptText.textContent=labels[k];
+category.hidden=k===3||k===4;service.disabled=category.hidden;service.selectedIndex=i;
+if(k===2)service.value='Website Security Audit';
+extra.innerHTML=k===1?'<label>Preferred time (IST)<input required type=datetime-local name="Preferred time (IST)" min="'+localIST()+'"></label><p>Your time is subject to email confirmation.</p>':k===2?'<label>Website URL<input name="Website" required type=url pattern="https?://.+" placeholder="https://example.com" maxlength=180></label><label><input style="width:auto;display:inline" type=checkbox required> I own this site or represent its owner.</label><p>This request does not authorize testing.</p>':'';
+showRate();modal.showModal();modal.scrollTop=0}
+function brief(){return 'Cyber Shield | '+heading.textContent+'\n\n'+Array.from(new FormData(form),([key,v])=>key+': '+v.trim()).join('\n')}
+form.onsubmit=e=>{e.preventDefault();if(!form.elements.Message.value.trim()){statusMsg.textContent='Please add a message.';return}
+statusMsg.textContent='Send the draft in your email app. If it does not open, download the brief and email it to '+email+'.';
+location.href='mailto:'+email+'?subject='+encodeURIComponent('Cyber Shield | '+heading.textContent)+'&body='+encodeURIComponent(brief())};
+document.querySelector('#download').onclick=()=>{if(!form.reportValidity())return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([brief()],{type:'text/plain'}));a.download='CyberShield-Brief.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);statusMsg.textContent='Email the downloaded brief to '+email+'.'};
+</script></html>
