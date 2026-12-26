@@ -1,3 +1,5 @@
 {
+    "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    "terminal.integrated.cwd": "${workspaceFolder}\\CyberShield",
     "python-envs.defaultEnvManager": "ms-python.python:venv"
 }

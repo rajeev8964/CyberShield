@@ -1,5 +1,13 @@
 # Changelog
 
+## Admin authentication experience and recovery
+
+- Added a standalone Cyber Shield admin login and shared authentication-page theme without changing the business dashboard or public pages.
+- Added responsive dark/light mode controls, a password visibility toggle, remember-me session expiry, loading feedback, accessible focus states, and reduced-motion support.
+- Reworked password recovery pages and added branded HTML and plain-text reset email templates using the validated request domain and configurable token lifetime.
+- Added password-reset throttling, explicit pending/console/SMTP delivery messaging, and stronger server-side password complexity checks.
+- Added checks that new passwords differ from the current password and rely on Django's single-use token and session invalidation behavior.
+
 ## Django admin and business dashboard
 
 - Added a Django backend to serve the existing static public pages and provide real server-side admin authentication at `/admin/login/` and a protected dashboard at `/admin/`.
