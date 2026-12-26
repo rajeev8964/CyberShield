@@ -14,8 +14,13 @@ data_dir = Path(
         Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CyberShield",
     )
 )
+# Render's ephemeral data directory may not exist on a fresh instance.
+# Create it before SQLite or private file storage attempts to use it.
+data_dir.mkdir(parents=True, exist_ok=True)
+PRIVATE_FILE_ROOT = data_dir / "private"
+PRIVATE_FILE_ROOT.mkdir(parents=True, exist_ok=True)
+
 if not SECRET_KEY and DEBUG:
-    data_dir.mkdir(parents=True, exist_ok=True)
     secret_file = data_dir / "django-secret.key"
     try:
         with secret_file.open("x", encoding="ascii") as key_file:
@@ -97,7 +102,6 @@ DATABASES = {
         "OPTIONS": {"timeout": 20},
     }
 }
-PRIVATE_FILE_ROOT = data_dir / "private"
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
