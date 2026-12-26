@@ -54,11 +54,243 @@ header{position:sticky;top:0;z-index:10}html{scroll-padding-top:85px}nav{gap:24p
 @media(max-width:600px){.footgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:21px 14px;padding:34px 0 22px}.identity,.footgrid>div:last-child,.footbase div{grid-column:1/-1;width:100%}.footgrid .identity p{max-width:none}.footbase{gap:12px 24px}.footgrid a:not(.brand){font-size:13px;margin:12px 0}.footgrid h3{margin-bottom:12px}}
 .founder{display:flex;align-items:center;flex-wrap:wrap;gap:22px;margin:12px 0 24px}.founder img{border-radius:18px;width:clamp(148px,13vw,180px);height:auto;aspect-ratio:1;box-shadow:0 6px 22px #104d9914}.founder h3{margin:0 0 7px}.founder strong{color:#005cca}.founder p{font-size:15px;margin:10px 0 0}@media(max-width:550px){.founder{flex-direction:column;align-items:flex-start;gap:16px}.founder img{width:180px;max-width:100%}}@media(max-width:410px){header .wrap{width:94%;gap:5px}header .brand{font-size:14px;letter-spacing:.4px;white-space:nowrap}header .brand img{width:26px}header .blue{padding:11px 8px;white-space:nowrap}}
 </style>
+<style>
+#services {
+  --service-page: #edf6ff;
+  --service-sidebar: #e7f2ff;
+  --service-muted: #526a86;
+  --service-card: #fff;
+  --service-border: #d3e2f4;
+  --service-ink: #102947;
+  --service-accent: #075bd5;
+  --service-icon-bg: #edf6ff;
+  background: var(--service-page);
+}
+#services h2,
+#services #countText,
+#services .catalog > p { color: var(--service-ink); }
+#services > .wrap > small { color: var(--service-accent); }
+#services .searchbar { max-width: 720px; }
+#services .searchbar button { border-radius: 11px; }
+#services .directory {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+  margin-top: 28px;
+}
+#services .jump {
+  position: sticky;
+  top: 105px;
+  display: grid;
+  gap: 10px;
+}
+#services .jump a {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--service-sidebar);
+  color: var(--service-ink);
+  font-size: 14px;
+  font-weight: 700;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease;
+}
+#services .jump a:hover { color: var(--service-accent); transform: translateX(2px); }
+#services .jump a:focus-visible { outline: 3px solid #65a6ff; outline-offset: 2px; }
+#services .jump a.current,
+#services .jump a.current:hover {
+  background: #075bd5;
+  color: #fff;
+}
+#services .category-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #075bd5;
+}
+#services .category-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#services .jump a.current .category-icon { color: #fff; }
+#services .jump .category-name { flex: 1; padding: 0; border-radius: 0; background: transparent; color: var(--service-ink); }
+#services .jump a.current .category-name { color: #fff; }
+#services .jump .category-count {
+  min-width: 34px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fff;
+  color: #17385e;
+  font-size: 12px;
+  text-align: center;
+}
+#services #cards { min-width: 0; }
+#services .catalog {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: service-panel-in .25s ease both;
+}
+#services .catalog > h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 18px;
+  color: var(--service-ink);
+  font-size: clamp(22px, 2.4vw, 29px);
+}
+#services .category-total {
+  flex: 0 0 auto;
+  color: var(--service-muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+#services .offerings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+#services .service-card {
+  display: flex;
+  min-width: 0;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 20px;
+  border: 1px solid var(--service-border);
+  border-radius: 16px;
+  background: var(--service-card);
+  box-shadow: 0 8px 24px #1b56990c;
+  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+#services .service-card:hover {
+  transform: translateY(-3px);
+  border-color: #9dc8f6;
+  box-shadow: 0 14px 30px #1b56991a;
+}
+#services .service-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--service-icon-bg);
+  color: #075bd5;
+}
+#services .service-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#services .service-card h4 {
+  margin: 15px 0 7px;
+  color: var(--service-ink);
+  font-size: 17px;
+  line-height: 1.4;
+}
+#services .service-card p {
+  margin: 0 0 12px;
+  color: var(--service-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#services .service-price {
+  margin: auto 0 13px;
+  color: var(--service-accent);
+  font-size: 14px;
+  font-weight: 750;
+}
+#services .service-price span { margin-right: 5px; color: var(--service-muted); font-size: 12px; font-weight: 500; }
+#services .service-card button {
+  width: 100%;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid #c9def6;
+  border-radius: 9px;
+  background: #f5f9ff;
+  color: #0754ae;
+  font-size: 13px;
+  font-weight: 700;
+}
+#services .service-card button:hover,
+#services .service-card button:focus-visible { border-color: #78adeb; background: #eaf4ff; filter: none; }
+#services .service-card button i { font-size: 16px; }
+#services .catalog[hidden],
+#services .service-card[hidden] { display: none !important; }
+@keyframes service-panel-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 960px) {
+  #services .directory { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  #services .jump {
+    position: static;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 9px;
+    overflow-x: auto;
+    padding: 2px 2px 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #a9c8ec transparent;
+  }
+  #services .jump a { min-width: max-content; min-height: 48px; padding: 8px 11px; }
+  #services .category-icon { width: 25px; height: 25px; flex-basis: 25px; }
+  #services .category-icon svg { width: 21px; height: 21px; }
+}
+@media (max-width: 620px) {
+  #services .offerings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #services .service-card { min-height: 0; padding: 17px; }
+  #services .catalog > h3 { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #services .catalog { animation: none; }
+  #services .jump a,
+  #services .service-card { transition: none; }
+  #services .jump a:hover,
+  #services .service-card:hover { transform: none; }
+}
+:root[data-theme="dark"] #services {
+  --service-page: #081a30;
+  --service-sidebar: #102947;
+  --service-muted: #a8bdd5;
+  --service-card: #0c2039;
+  --service-border: #254568;
+  --service-ink: #eff6ff;
+  --service-accent: #75b8ff;
+  --service-icon-bg: #173657;
+}
+:root[data-theme="dark"] #services .jump a.current { background: #075bd5; color: #fff; }
+:root[data-theme="dark"] #services .service-card button { border-color: #31577f; background: #122c49; color: #c5e0ff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) #services {
+    --service-page: #081a30;
+    --service-sidebar: #102947;
+    --service-muted: #a8bdd5;
+    --service-card: #0c2039;
+    --service-border: #254568;
+    --service-ink: #eff6ff;
+    --service-accent: #75b8ff;
+    --service-icon-bg: #173657;
+  }
+  :root:not([data-theme="light"]):not([data-theme="dark"]) #services .service-card button {
+    border-color: #31577f;
+    background: #122c49;
+    color: #c5e0ff;
+  }
+}
+</style>
 <header><div class=wrap><a class=brand href="#home"><img src=logo.svg alt=""><div>CYBER <span>SHIELD</span></div></a><nav><a href="#home">Home</a><details><summary>Services</summary><div><a href="#services">Our Services</a><a href="#security">Cyber Security Services</a><a href="#development">Website Development Services</a><a href="#design">Website Designing Services</a><a href="#hosting">Hosting &amp; Maintenance Services</a><a href="#marketing">Digital Marketing Services</a><a href="#audit">Request a Security Audit</a></div></details><a href="#pricing">Pricing & Packages</a><details><summary>Our Work</summary><div><a href="#portfolio">Portfolio</a><a href="#cases">Case Studies</a><a href="#testimonials">Client Testimonials</a></div></details><details><summary>Company</summary><div><a href="#about">About Us</a><a href="#team">Our Team</a><a href="#careers">Careers & Internships</a><a href="#blog">Blog & Security Research</a><a href="#faq">FAQs</a><a href="/contact/">Contact Us</a><a href="#consultation">Book a Free Consultation</a></div></details><a href="/contact/">Contact Us</a></nav><button class=blue onclick="requestForm(1)">Let’s Talk <i>↗</i></button><button id=menu aria-expanded=false aria-label="Toggle menu">☰</button></div></header>
 <main id=home><div class="hero wrap"><div class=copy><small>Cybersecurity & web development</small><h1>We Design.<br>We Develop.<br><span>We Secure.</span></h1><p>Cyber Shield builds fast, custom websites and helps protect your business with security reviews, monitoring and ongoing care.</p><div class=actions><button class=blue onclick="start()">Start a Project <i>↗</i></button><button class=btn onclick="requestForm(2)">Request a Security Audit</button></div></div><img class=art src=shield.png alt="Blue glass shield with a luminous heartbeat"></div>
 <section id=services><div class=wrap><small>Our services</small><h2>Find a service</h2>
-<div class="searchbar"><input type=search id=lookup aria-label="Search services" placeholder="Search 52 services, e.g. WordPress, logo or SEO"><button id=resetSearch>Clear</button></div>
-<p id=countText aria-live=polite>52 services across 5 categories. Select a service to start an enquiry.</p>
+<div class="searchbar"><input type=search id=lookup aria-label="Search services" placeholder="Search 53 services, e.g. WordPress, logo or SEO"><button id=resetSearch>Clear</button></div>
+<p id=countText aria-live=polite>53 services across 5 categories. Select a service to start an enquiry.</p>
 <div class=directory><div class=jump><a href="#security">Cyber Security <span>14</span></a><a href="#development">Website Development <span>13</span></a><a href="#design">Website Designing <span>8</span></a><a href="#hosting">Hosting &amp; Maintenance <span>10</span></a><a href="#marketing">Digital Marketing <span>7</span></a></div><div id=cards><article class="catalog" id="security"><h3>Cyber Security Services</h3><div class="offerings"><button type="button" data-offer="Website Vulnerability Assessment (VA)">Website Vulnerability Assessment (VA)<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="Web Application Penetration Testing (VAPT)">Web Application Penetration Testing (VAPT)<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="API Security Assessment">API Security Assessment<i aria-hidden="true">↗</i></button>
@@ -73,7 +305,8 @@ header{position:sticky;top:0;z-index:10}html{scroll-padding-top:85px}nav{gap:24p
 <button type="button" data-offer="Security Configuration &amp; Hardening">Security Configuration &amp; Hardening<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="Vulnerability Remediation">Vulnerability Remediation<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="Cyber Security Consultation">Cyber Security Consultation<i aria-hidden="true">↗</i></button>
-</div><p>Testing requires written permission and an agreed scope.</p><button onclick="requestForm(2)">Request a Security Audit ↗</button></article><article class="catalog" id="development"><h3>Website Development Services</h3><div class="offerings"><button type="button" data-offer="Business Website Development">Business Website Development<i aria-hidden="true">↗</i></button>
+</div><p>Testing requires written permission and an agreed scope.</p><button onclick="requestForm(2)">Request a Security Audit ↗</button></article><article class="catalog" id="development"><h3>Website Development Services</h3><div class="offerings"><button type="button" data-offer="Basic Website Development">Basic Website Development<i aria-hidden="true">↗</i></button>
+<button type="button" data-offer="Business Website Development">Business Website Development<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="E-commerce Website Development">E-commerce Website Development<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="Portfolio Website">Portfolio Website<i aria-hidden="true">↗</i></button>
 <button type="button" data-offer="College &amp; School Website">College &amp; School Website<i aria-hidden="true">↗</i></button>
@@ -161,25 +394,72 @@ header{position:sticky;top:0;z-index:10}html{scroll-padding-top:85px}nav{gap:24p
 <script>
 const service=document.getElementById('service'),cards=document.getElementById('cards'),plans=document.getElementById('plans');
 const [heading,category,extra,promptText]=['heading','category','extra','promptText'].map(id=>document.getElementById(id));
-const searchBox=document.querySelector('#lookup'), counter=document.querySelector('#countText'),initialText=counter.textContent;
+const searchBox=document.querySelector('#lookup'), counter=document.querySelector('#countText');
 const categories=[...cards.querySelectorAll('.catalog')];
 const jumpLinks=[...document.querySelectorAll('.jump a')];
+const categoryLabels={
+ security:'Cyber Security',
+ development:'Website Development',
+ design:'Website Designing',
+ hosting:'Hosting & Maintenance',
+ marketing:'Digital Marketing'
+};
+const categoryIcons={
+ security:'<svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>',
+ development:'<svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>',
+ design:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 9v11"/></svg>',
+ hosting:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></svg>',
+ marketing:'<svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/><path d="M16 6h4v4"/></svg>'
+};
+let activeCategoryId=categories.some(panel=>panel.id===location.hash.slice(1))
+ ? location.hash.slice(1)
+ : 'security';
+
+function categoryIcon(id,className){
+ const icon=document.createElement('span');
+ icon.className=className;
+ icon.setAttribute('aria-hidden','true');
+ icon.innerHTML=categoryIcons[id];
+ return icon;
+}
+
 function filterServices(){
- const q=searchBox.value.trim().toLowerCase().split(/\s+/);
+ const query=searchBox.value.trim().toLowerCase();
+ const words=query.split(/\s+/).filter(Boolean);
  let total=0;
+ let firstMatch=null;
  categories.forEach((panel,index)=>{
- let n=0;
- for(const btn of panel.querySelectorAll('[data-offer]')){
- const haystack=(panel.querySelector('h3').textContent+' '+btn.dataset.offer).toLowerCase();
- btn.hidden=!q.every(word=>haystack.includes(word));
- if(!btn.hidden)n++;
- }
- panel.hidden=jumpLinks[index].hidden=!n;
- jumpLinks[index].querySelector('span').textContent=n;
- total+=n;
+  let matches=0;
+  const entries=[...panel.querySelectorAll('.service-card')];
+  for(const entry of entries){
+   const button=entry.querySelector('[data-offer]');
+   const haystack=(panel.querySelector('h3').textContent+' '+button.dataset.offer).toLowerCase();
+   entry.hidden=!words.every(word=>haystack.includes(word));
+   if(!entry.hidden)matches++;
+  }
+  const link=jumpLinks[index];
+  const count=link.querySelector('.category-count');
+  count.textContent=query?matches:entries.length;
+  const headingCount=panel.querySelector('.category-total');
+  headingCount.textContent=(query?matches:entries.length)+' service'+((query?matches:entries.length)===1?'':'s');
+  panel.dataset.matchCount=matches;
+  if(matches&&!firstMatch)firstMatch=panel.id;
+  total+=matches;
+ });
+ if(query&&firstMatch)activeCategoryId=firstMatch;
+ categories.forEach(panel=>{
+  panel.hidden=query?Number(panel.dataset.matchCount)===0:panel.id!==activeCategoryId;
+ });
+ jumpLinks.forEach(link=>{
+  const selected=link.hash==='#'+activeCategoryId;
+  link.classList.toggle('current',selected);
+  link.setAttribute('aria-current',selected?'true':'false');
  });
  document.querySelector('#emptyResult').hidden=total>0;
- counter.textContent=searchBox.value.trim()?total+' matching service'+(total===1?'':'s'):initialText;
+ counter.textContent=query
+  ? total+' matching service'+(total===1?'':'s')
+  : categories.reduce((sum,panel)=>sum+panel.querySelectorAll('[data-offer]').length,0)
+    +' services across '+categories.length+' categories. Select a service to start an enquiry.';
 }
 searchBox.oninput=filterServices;
 document.querySelector('#resetSearch').onclick=()=>{searchBox.value='';filterServices();searchBox.focus()};
@@ -188,11 +468,26 @@ cards.addEventListener('click',e=>{
  requestForm(btn.dataset.offer==='Website Security Audit'?2:5);
  service.value=btn.dataset.offer;showRate();
 });
-navSetup();
 function navSetup(){
- document.querySelectorAll('nav,footer').forEach(el=>el.addEventListener('click',e=>{if(e.target.closest('a')){searchBox.value='';filterServices()}}));
- function highlight(){jumpLinks.forEach(a=>a.classList.toggle('current',a.hash===location.hash))}
- window.addEventListener('hashchange',highlight);highlight();
+ jumpLinks.forEach(link=>link.addEventListener('click',()=>{
+  activeCategoryId=link.hash.slice(1);
+  searchBox.value='';
+  filterServices();
+ }));
+ document.querySelectorAll('nav,footer').forEach(el=>el.addEventListener('click',e=>{
+  const link=e.target.closest('a');
+  if(!link)return;
+  const targetId=link.hash.slice(1);
+  if(categories.some(panel=>panel.id===targetId))activeCategoryId=targetId;
+  searchBox.value='';
+  filterServices();
+ }));
+ window.addEventListener('hashchange',()=>{
+  const targetId=location.hash.slice(1);
+  if(categories.some(panel=>panel.id===targetId))activeCategoryId=targetId;
+  searchBox.value='';
+  filterServices();
+ });
 }
 const packages=[
   [
@@ -252,6 +547,60 @@ const packages=[
     "Search Engine Optimization (SEO)"
   ]
 ];
+const servicePrices=new Map(packages.map(([label,price,serviceName=label])=>[
+ serviceName,{label,price}
+]));
+function buildServiceCards(){
+ const categoryNavigation=document.querySelector('.jump');
+ categoryNavigation.setAttribute('role','navigation');
+ categoryNavigation.setAttribute('aria-label','Service categories');
+ categories.forEach((panel,index)=>{
+  const link=jumpLinks[index],label=document.createElement('span'),count=document.createElement('span');
+  label.className='category-name';
+  label.textContent=categoryLabels[panel.id];
+  count.className='category-count';
+  link.replaceChildren(categoryIcon(panel.id,'category-icon'),label,count);
+  link.setAttribute('aria-controls',panel.id);
+  link.setAttribute('aria-current','false');
+  const total=document.createElement('span');
+  total.className='category-total';
+  panel.querySelector('h3').append(total);
+
+  const offerings=panel.querySelector('.offerings');
+  for(const button of [...offerings.querySelectorAll(':scope > button[data-offer]')]){
+   const name=button.dataset.offer,card=document.createElement('div');
+   card.className='service-card';
+   card.append(categoryIcon(panel.id,'service-icon'));
+   const title=document.createElement('h4');
+   title.textContent=name;
+   card.append(title);
+   const description=document.createElement('p');
+   description.textContent='Start an enquiry to discuss scope and requirements for this service.';
+   card.append(description);
+   const price=servicePrices.get(name);
+   if(price){
+    const priceLine=document.createElement('p');
+    priceLine.className='service-price';
+    const prefix=document.createElement('span');
+    prefix.textContent='Starting at';
+    const amount=document.createElement('strong');
+    amount.textContent=price.price;
+    priceLine.append(prefix,amount);
+    card.append(priceLine);
+   }
+   const arrow=button.querySelector('i');
+   button.textContent='Request details';
+   if(arrow)button.append(arrow);
+   button.classList.add('service-action');
+   button.setAttribute('aria-label','Request details for '+name);
+   card.append(button);
+   offerings.append(card);
+  }
+ });
+}
+buildServiceCards();
+navSetup();
+filterServices();
 const priceNote=document.querySelector('#priceNote'),rate=document.querySelector('#rate');
 function showRate(){
  const match=service.disabled?null:packages.find(([name,cost,option=name])=>option===service.value);
