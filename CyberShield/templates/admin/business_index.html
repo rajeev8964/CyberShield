@@ -12,6 +12,7 @@
 .cs-dashboard h2{font-size:18px;margin-bottom:14px}
 .cs-dashboard h3{font-size:15px;margin-bottom:12px}
 .cs-muted{color:var(--cs-muted);font-size:13px}
+.cs-note{color:var(--cs-muted);font-size:13px;margin:0}
 .cs-top{display:flex;justify-content:space-between;align-items:center;gap:22px;padding:20px;margin:0 0 18px;border:1px solid var(--cs-border);border-radius:16px;background:linear-gradient(120deg,var(--cs-card),var(--cs-soft));box-shadow:0 10px 28px rgba(23,66,119,.07)}
 .cs-brand{display:flex;align-items:center;gap:14px;min-width:0}
 .cs-brand img{width:48px;height:48px;object-fit:contain}
@@ -44,7 +45,7 @@
 .cs-module ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
 .cs-module a{font-size:12px;text-decoration:none;overflow-wrap:anywhere}
 .cs-module a:hover,.cs-table a:hover,.cs-search-results a:hover{text-decoration:underline;color:var(--cs-blue)}
-.cs-bars{height:170px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;gap:8px;margin:14px 0 4px;padding:8px 0;border-bottom:1px solid var(--cs-border)}
+.cs-bars{height:170px;display:grid;grid-auto-columns:42px;grid-auto-flow:column;align-items:stretch;gap:8px;margin:14px 0 4px;padding:8px 0;border-bottom:1px solid var(--cs-border);overflow-x:auto}
 .cs-bar-item{display:flex;height:100%;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;min-width:0}
 .cs-duo{flex:1;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:4px}
 .cs-bar{width:min(24px,42%);min-height:2px;border-radius:5px 5px 0 0}
@@ -57,6 +58,24 @@
 .cs-breakdown{display:grid;gap:9px}
 .cs-breakdown-row{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px}
 .cs-breakdown-row strong{white-space:nowrap}
+.cs-date-filters{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--cs-border);border-radius:12px;background:var(--cs-card)}
+.cs-date-filters label{display:grid;gap:4px;color:var(--cs-muted);font-size:11px;font-weight:700}
+.cs-date-filters input{min-height:36px;border:1px solid var(--cs-border);border-radius:8px;padding:6px 9px;background:var(--cs-card);color:var(--cs-text)}
+.cs-date-filters button,.cs-date-filters a{display:inline-flex;min-height:36px;align-items:center;justify-content:center;border:1px solid var(--cs-border);border-radius:8px;padding:6px 11px;background:var(--cs-soft);color:var(--cs-text);font-weight:700;text-decoration:none;cursor:pointer}
+.cs-date-filters button{background:var(--cs-blue);color:#fff;border-color:var(--cs-blue)}
+.cs-chart-list{display:grid;gap:10px}
+.cs-chart-row{display:grid;grid-template-columns:minmax(90px,130px) minmax(60px,1fr) 42px;align-items:center;gap:10px;font-size:12px}
+.cs-chart-label{overflow-wrap:anywhere}
+.cs-chart-track{height:9px;overflow:hidden;border-radius:20px;background:var(--cs-soft)}
+.cs-chart-fill{display:block;height:100%;min-width:0;border-radius:inherit;background:linear-gradient(90deg,var(--cs-blue),var(--cs-cyan))}
+.cs-chart-row strong{text-align:right}
+.cs-growth-bars{height:150px;display:grid;grid-auto-columns:42px;grid-auto-flow:column;align-items:end;gap:8px;margin:12px 0 4px;border-bottom:1px solid var(--cs-border);overflow-x:auto}
+.cs-growth-item{height:100%;display:flex;min-width:0;flex-direction:column;justify-content:end;align-items:center;gap:6px}
+.cs-growth-count{font-size:10px;color:var(--cs-muted)}
+.cs-growth-fill{width:min(30px,65%);min-height:2px;border-radius:5px 5px 0 0;background:linear-gradient(180deg,var(--cs-cyan),var(--cs-blue))}
+.cs-growth-label{font-size:10px;color:var(--cs-muted);text-align:center}
+.cs-conversion{height:12px;margin:12px 0;border-radius:20px;background:var(--cs-soft);overflow:hidden}
+.cs-conversion span{display:block;height:100%;background:linear-gradient(90deg,var(--cs-blue),var(--cs-cyan))}
 .cs-table-wrap{overflow-x:auto}
 .cs-table{width:100%;border-collapse:collapse}
 .cs-table th,.cs-table td{padding:9px 7px;text-align:left;border-bottom:1px solid var(--cs-border);font-size:12px;vertical-align:top}
@@ -77,33 +96,34 @@
 .cs-notice{padding:12px 14px;border:1px solid var(--cs-border);border-radius:10px;background:var(--cs-soft);font-size:13px}
 .cs-notice p:last-child{margin-bottom:0}
 @media(max-width:900px){.cs-layout{grid-template-columns:1fr}.cs-top{align-items:flex-start;flex-direction:column}.cs-actions{justify-content:flex-start}}
-@media(max-width:580px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cs-stat{padding:12px}.cs-stat strong{font-size:18px}.cs-top{padding:15px}.cs-brand img{width:40px;height:40px}.cs-search{width:100%}.cs-search input{flex:1;min-width:0;width:auto}.cs-bars{gap:3px}.cs-module ul{grid-template-columns:1fr}.cs-db{grid-template-columns:1fr 1fr}.cs-table th,.cs-table td{padding:7px 5px}}
+@media(max-width:580px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cs-stat{padding:12px}.cs-stat strong{font-size:18px}.cs-top{padding:15px}.cs-bars{gap:3px}.cs-growth-bars{gap:3px}.cs-module ul{grid-template-columns:1fr}.cs-db{grid-template-columns:1fr 1fr}.cs-table th,.cs-table td{padding:7px 5px}.cs-chart-row{grid-template-columns:minmax(75px,95px) minmax(45px,1fr) 32px;gap:7px}.cs-date-filters label{flex:1}.cs-date-filters input{width:100%}}
 @media(prefers-reduced-motion:reduce){.cs-dashboard *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.cs-stat:hover{transform:none}}
 </style>
 {% endblock %}
+
+{% block content_title %}{% endblock %}
+
+{% block nav-sidebar %}{% include "admin/nav_sidebar.html" %}{% endblock %}
 
 {% block content %}
 <section class="cs-dashboard" aria-label="Cyber Shield administration dashboard">
   {% firstof request.user.get_short_name request.user.username as admin_name %}
   <header class="cs-top">
-    <div class="cs-brand">
-      <img src="/logo.svg" alt="Cyber Shield logo" width="48" height="48">
-      <div>
-        <span class="cs-kicker">CYBER SHIELD · OPERATIONS</span>
-        <h1>Welcome, {{ admin_name }}</h1>
-        <p class="cs-muted">{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST</p>
-      </div>
-    </div>
-    <div class="cs-actions">
-      <form class="cs-search" method="get" action="{% url 'admin:index' %}" role="search">
-        <label class="cs-sr-only" for="cs-global-search">Search accessible admin records</label>
-        <input id="cs-global-search" type="search" name="q" value="{{ search_query }}" maxlength="100" placeholder="Search admin records">
-        <button type="submit">Search</button>
-      </form>
-      <a class="cs-button cs-button-primary" href="/" target="_blank" rel="noopener noreferrer">View live website</a>
-      <a class="cs-button" href="{% url 'admin:password_change' %}">Change password</a>
+    <div>
+      <span class="cs-kicker">CYBER SHIELD · OPERATIONS</span>
+      <h1>Welcome, {{ admin_name }}</h1>
+      <p class="cs-note">{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST</p>
     </div>
   </header>
+
+  <form class="cs-date-filters" method="get" action="{% url 'admin:index' %}" aria-label="Filter dashboard charts by date">
+    {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <button type="submit">Apply date range</button>
+    <a href="{% url 'admin:index' %}">Reset</a>
+  </form>
+  {% if dashboard_date_error %}<p class="cs-notice" role="status">{{ dashboard_date_error }}</p>{% endif %}
 
   {% if search_was_submitted %}
   <section class="cs-search-results" aria-live="polite">
@@ -150,22 +170,29 @@
   </section>
 
   <div class="cs-layout">
-    <section class="cs-panel">
-      <h2>Financial performance · last six months</h2>
+    <section class="cs-panel" id="cs-financial">
+      <h2>Financial performance · selected date range</h2>
       {% if can_view_financial_chart %}
         {% if revenue_has_data %}
-        <div class="cs-bars" role="img" aria-label="Monthly revenue and expenses in Indian rupees">
+        <div class="cs-bars" role="img" aria-label="Monthly revenue and expenses in Indian rupees" aria-describedby="cs-financial-data">
           {% for month in revenue_chart %}
-          <div class="cs-bar-item" title="{{ month.label }} · Revenue ₹{{ month.revenue|floatformat:2 }} · Expenses ₹{{ month.expense|floatformat:2 }}">
+          <div class="cs-bar-item" title="{{ month.label }} · Revenue ₹{{ month.revenue|floatformat:2 }} · Expenses ₹{{ month.expense|floatformat:2 }}{% if month.revenue_growth != None %} · Revenue growth {{ month.revenue_growth }}%{% endif %}">
             <div class="cs-duo">
               <div class="cs-bar cs-revenue" style="height:{{ month.revenue_height }}%"></div>
               <div class="cs-bar cs-expense" style="height:{{ month.expense_height }}%"></div>
             </div>
-            <span>{{ month.label }}</span>
+            <span>{{ month.label }}{% if month.revenue_growth != None %}<small>{{ month.revenue_growth }}%</small>{% endif %}</span>
           </div>
           {% endfor %}
         </div>
         <div class="cs-legend"><span>Revenue</span><span class="cs-legend-expense">Expenses</span></div>
+          <table class="cs-sr-only" id="cs-financial-data">
+            <caption>Revenue and expense totals by month, with revenue growth</caption>
+            <thead><tr><th>Month</th><th>Revenue</th><th>Expenses</th><th>Revenue growth</th></tr></thead>
+            <tbody>{% for month in revenue_chart %}
+              <tr><th>{{ month.label }}</th><td>₹{{ month.revenue|floatformat:2 }}</td><td>₹{{ month.expense|floatformat:2 }}</td><td>{% if month.revenue_growth != None %}{{ month.revenue_growth }}%{% else %}Not available{% endif %}</td></tr>
+            {% endfor %}</tbody>
+          </table>
         {% else %}
         <p class="cs-muted">No recorded payments or expenses in this period.</p>
         {% endif %}
@@ -174,51 +201,190 @@
       {% endif %}
     </section>
 
-    <section class="cs-panel">
+    {% if can_view_database_overview %}
+    <section class="cs-panel" id="cs-database">
       <h2>Database &amp; deployment</h2>
       <div class="cs-db">
         <div><span>Database engine</span><strong>{{ database_overview.engine|capfirst }}</strong></div>
         <div><span>Database tables</span><strong>{{ database_overview.tables }}</strong></div>
+        <div><span>Connection</span><strong>{{ database_overview.connection_status }}</strong></div>
         <div><span>Migration status</span><strong>{{ database_overview.migration_status }}</strong></div>
-        <div><span>Latest backup</span><strong>{{ database_overview.backup_status }}</strong></div>
+        <div id="cs-backup"><span>Latest verified backup</span><strong>{{ database_overview.backup_status }}</strong></div>
         <div><span>Storage usage</span><strong>{{ database_overview.storage_status }}</strong></div>
         <div><span>Password reset email</span><strong>{{ dashboard_email_status }}</strong></div>
+        <div><span>Deployment</span><strong>{{ database_overview.deployment_status }}</strong></div>
+        <div><span>Application health</span><strong>{{ database_overview.application_health }}</strong></div>
       </div>
-      <p class="cs-muted" style="margin:12px 0 0">Backup and storage details are shown only when the application can verify them.</p>
-    </section>
-  </div>
-
-  <div class="cs-layout">
-    {% if service_demand %}
-    <section class="cs-panel">
-      <h2>Service category demand</h2>
+      {% if database_record_counts %}
+      <h3 style="margin:16px 0 8px">Records by accessible application</h3>
       <div class="cs-breakdown">
-        {% for item in service_demand %}
-        <div class="cs-breakdown-row"><span>{{ item.category }}</span><strong>{{ item.count }} enquiries</strong></div>
+        {% for app in database_record_counts %}
+        <div class="cs-breakdown-row"><span>{{ app.application }}</span><strong>{{ app.records }} records</strong></div>
         {% endfor %}
       </div>
+      {% else %}
+      <p class="cs-muted">No application record counts are available to this account.</p>
+      {% endif %}
+      <p class="cs-muted" style="margin:12px 0 0">Backup monitoring is not configured; storage persistence is not verified by the application.</p>
+    </section>
+    {% else %}
+    <section class="cs-panel" id="cs-database">
+      <h2>Database &amp; deployment</h2>
+      <p class="cs-muted">Database diagnostics are not available to your account.</p>
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="cs-layout" id="cs-charts">
+    {% if can_view_clients %}
+    <section class="cs-panel">
+      <h2>Client growth · selected date range</h2>
+      {% if client_growth_has_data %}
+      <div class="cs-growth-bars" aria-hidden="true">
+        {% for month in client_growth_chart %}
+        <div class="cs-growth-item" title="{{ month.label }} · {{ month.count }} clients">
+          <span class="cs-growth-count">{{ month.count }}</span>
+          <span class="cs-growth-fill" style="height:{{ month.height }}%"></span>
+          <span class="cs-growth-label">{{ month.label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <table class="cs-sr-only">
+        <caption>Clients created by month</caption>
+        <thead><tr><th>Month</th><th>Clients</th></tr></thead>
+        <tbody>{% for month in client_growth_chart %}<tr><th>{{ month.label }}</th><td>{{ month.count }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}
+      <p class="cs-muted">No client records were created in this date range.</p>
+      {% endif %}
     </section>
     {% endif %}
 
-    {% if employee_workload %}
+    {% if can_view_projects %}
+    <section class="cs-panel">
+      <h2>Project completion</h2>
+      {% if project_completion_chart %}
+      <div class="cs-chart-list">
+        {% for project in project_completion_chart %}
+        <div class="cs-chart-row" title="{{ project.name }} · {{ project.progress }}% complete">
+          <span class="cs-chart-label">{{ project.name }}</span>
+          <span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ project.progress }}%"></span></span>
+          <strong>{{ project.progress }}%</strong>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="cs-muted">No projects are available.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="cs-layout">
+    {% if can_view_enquiries and enquiry_conversion %}
+    <section class="cs-panel">
+      <h2>Enquiry conversion · selected date range</h2>
+      {% if enquiry_conversion.total %}
+      <div class="cs-breakdown-row"><span>{{ enquiry_conversion.converted }} of {{ enquiry_conversion.total }} enquiries linked to clients</span><strong>{{ enquiry_conversion.rate }}%</strong></div>
+      <div class="cs-conversion" role="img" aria-label="Enquiry conversion rate: {{ enquiry_conversion.rate }} percent">
+        <span style="width:{{ enquiry_conversion.rate }}%"></span>
+      </div>
+      {% else %}
+      <p class="cs-muted">No enquiries were received in this date range.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if can_view_invoices %}
+    <section class="cs-panel">
+      <h2>Payment status · selected date range</h2>
+      {% if payment_status_has_data %}
+      <div class="cs-chart-list">
+        {% for item in payment_status_chart %}
+        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="cs-muted">No invoices were recorded in this date range.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="cs-layout">
+    {% if can_view_support_tickets %}
+    <section class="cs-panel">
+      <h2>Support tickets · selected date range</h2>
+      {% if support_tickets_have_data %}
+      <div class="cs-chart-list">
+        {% for item in support_ticket_chart %}
+        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="cs-muted">No support tickets were created in this date range.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if can_view_service_demand %}
+    <section class="cs-panel">
+      <h2>Service category demand · selected date range</h2>
+      {% if service_demand %}
+      <div class="cs-chart-list">
+        {% for item in service_demand %}
+        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.category }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="cs-muted">No service enquiries were received in this date range.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="cs-layout">
+    {% if can_view_employee_workload %}
     <section class="cs-panel">
       <h2>Open employee workload</h2>
+      {% if employee_workload %}
       <div class="cs-breakdown">
         {% for employee in employee_workload %}
         <div class="cs-breakdown-row"><span>{{ employee.assigned_to__name }}</span><strong>{{ employee.task_count }} tasks</strong></div>
         {% endfor %}
       </div>
+      {% else %}
+      <p class="cs-muted">No open tasks are assigned to employees.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if can_view_activity %}
+    <section class="cs-panel">
+      <h2>Recent admin activity</h2>
+      {% if recent_activity %}
+      <div class="cs-table-wrap"><table class="cs-table">
+        <thead><tr><th>When</th><th>Admin</th><th>Action</th></tr></thead>
+        <tbody>{% for event in recent_activity %}
+          <tr><td>{{ event.created_at|date:"j M H:i" }}</td><td>{{ event.user }}</td><td>{{ event.action }} {{ event.object_type }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="cs-muted">No admin activity recorded.</p>{% endif %}
     </section>
     {% endif %}
 
     {% if security_findings %}
     <section class="cs-panel">
-      <h2>Security report severity</h2>
-      <div class="cs-breakdown">
+      <h2>Security report severity · selected date range</h2>
+      {% if security_findings_have_data %}
+      <div class="cs-chart-list">
         {% for finding in security_findings %}
-        <div class="cs-breakdown-row"><span>{{ finding.label }}</span><strong>{{ finding.count }}</strong></div>
+        <div class="cs-chart-row"><span class="cs-chart-label">{{ finding.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ finding.width }}%"></span></span><strong>{{ finding.count }}</strong></div>
         {% endfor %}
       </div>
+      {% else %}
+      <p class="cs-muted">No security reports were uploaded in this date range.</p>
+      {% endif %}
     </section>
     {% endif %}
 
@@ -266,20 +432,6 @@
       {% endif %}
     </section>
   </div>
-
-  {% if can_view_activity %}
-  <section class="cs-panel" style="margin-bottom:14px">
-    <h2>Recent admin activity</h2>
-    {% if recent_activity %}
-    <div class="cs-table-wrap"><table class="cs-table">
-      <thead><tr><th>When</th><th>Admin</th><th>Action</th></tr></thead>
-      <tbody>{% for event in recent_activity %}
-        <tr><td>{{ event.created_at|date:"j M H:i" }}</td><td>{{ event.user }}</td><td>{{ event.action }} {{ event.object_type }}</td></tr>
-      {% endfor %}</tbody>
-    </table></div>
-    {% else %}<p class="cs-muted">No admin activity recorded.</p>{% endif %}
-  </section>
-  {% endif %}
 
   <section class="cs-panel cs-founder" aria-label="Company founder">
     <img src="/rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO" width="50" height="50">

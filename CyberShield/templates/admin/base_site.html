@@ -1,0 +1,52 @@
+{% extends "admin/base.html" %}
+{% load i18n static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | Cyber Shield Admin{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/cybershield_admin.css' %}">
+{% endblock %}
+
+{% block branding %}
+<a class="cs-admin-brand" href="{% url 'admin:index' %}">
+  <img src="/logo.svg" alt="Cyber Shield logo" width="38" height="38">
+  <span>CYBER <strong>SHIELD</strong><small>Management Console</small></span>
+</a>
+{% endblock %}
+
+{% block usertools %}
+{% if has_permission %}
+<div id="user-tools" class="cs-user-tools">
+  <span class="cs-signed-in">Signed in: <strong>{% firstof user.get_short_name user.get_username %}</strong></span>
+  <form class="cs-global-search" method="get" action="{% url 'admin:index' %}" role="search">
+    <label class="cs-sr-only" for="cs-admin-search">Search accessible admin records</label>
+    <input id="cs-admin-search" type="search" name="q" maxlength="100" placeholder="Search records">
+    <button type="submit" aria-label="Search admin records">Search</button>
+  </form>
+
+  <time class="cs-date" datetime="{{ cs_admin_now|date:'c' }}">{{ cs_admin_now|date:"j M Y, H:i" }} IST</time>
+
+  {% if cs_notification_url %}
+  <a class="cs-notification-link" href="{{ cs_notification_url }}" aria-label="Notifications, {{ cs_unread_notification_count }} unread">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
+    <span class="cs-notification-count">{{ cs_unread_notification_count }}</span>
+  </a>
+  {% endif %}
+
+  <div class="cs-founder-profile">
+    <img src="/rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO" width="38" height="38">
+    <span><strong>Rajeev Rathour</strong><small>Founder &amp; CEO</small></span>
+  </div>
+
+  {% if cs_profile_url %}<a href="{{ cs_profile_url }}">Profile settings</a>{% endif %}
+  {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">Change password</a>{% endif %}
+  <a class="cs-live-link" href="/" target="_blank" rel="noopener noreferrer">View live website</a>
+  <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+    {% csrf_token %}
+    <button type="submit">Log out</button>
+  </form>
+  {% include "admin/color_theme_toggle.html" %}
+</div>
+{% endif %}
+{% endblock %}

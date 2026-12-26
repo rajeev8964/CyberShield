@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
 from django.core import mail
@@ -12,6 +13,7 @@ from django.core.mail import EmailMultiAlternatives
 from django.core.management import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
 from django.core.management import call_command
@@ -21,6 +23,165 @@ from business.models import AdminActivity
 from .email_backend import EmailDeliveryError, ResendEmailBackend
 from .models import AdminAccountProfile, AdminLoginThrottle
 from .views import email_delivery_state
+
+
+class OwnerPermissionCommandTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user(
+            username="rriscrazy@gmail.com",
+            email="rriscrazy@gmail.com",
+            first_name="Rajeev",
+            last_name="Rathour",
+            password="Secure-test-Owner-572!",
+            is_active=True,
+            is_staff=True,
+        )
+        AdminAccountProfile.objects.create(user=self.owner, role="Founder & CEO")
+
+    def test_owner_permission_command_dry_run_does_not_change_access(self):
+        output = StringIO()
+        call_command("grant_owner_permissions", stdout=output)
+        self.assertIn("Dry run", output.getvalue())
+        self.assertFalse(Group.objects.filter(name="Cyber Shield Founder & CEO").exists())
+        self.assertEqual(list(self.owner.groups.all()), [])
+
+    def test_owner_permission_command_grants_registered_business_access_idempotently(self):
+        from django.contrib import admin
+
+        call_command("grant_owner_permissions", "--apply", stdout=StringIO())
+        call_command("grant_owner_permissions", "--apply", stdout=StringIO())
+        self.owner.refresh_from_db()
+        group = Group.objects.get(name="Cyber Shield Founder & CEO")
+        self.assertEqual(self.owner.groups.filter(pk=group.pk).count(), 1)
+
+        business_models = [
+            model
+            for model in admin.site._registry
+            if model._meta.app_label == "business"
+        ]
+        self.assertTrue(business_models)
+        for model in business_models:
+            self.assertTrue(
+                self.owner.has_perm(
+                    f"business.view_{model._meta.model_name}"
+                )
+            )
+            self.assertFalse(
+                self.owner.has_perm(
+                    f"business.delete_{model._meta.model_name}"
+                )
+            )
+        self.assertTrue(self.owner.has_perm("business.change_client"))
+        self.assertFalse(self.owner.has_perm("business.add_adminactivity"))
+        self.assertFalse(self.owner.has_perm("business.change_adminactivity"))
+        self.assertFalse(self.owner.is_superuser)
+
+        client = Client()
+        client.force_login(self.owner)
+        response = client.get("/admin/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Total clients")
+        self.assertContains(response, "Workspace modules")
+        self.assertContains(response, "Project documents")
+        self.assertContains(response, "Testing authorization")
+        self.assertContains(response, "Vulnerability management")
+        self.assertContains(response, "Remediation tracking")
+        self.assertContains(response, "Financial reports")
+        self.assertNotContains(response, "No business metrics are available")
+
+    def test_owner_permission_command_refuses_identity_mismatch(self):
+        self.owner.first_name = "Different"
+        self.owner.save(update_fields=["first_name"])
+        with self.assertRaises(CommandError):
+            call_command("grant_owner_permissions", "--apply", stdout=StringIO())
+        self.assertFalse(Group.objects.filter(name="Cyber Shield Founder & CEO").exists())
+
+    def test_staff_without_business_permissions_cannot_access_business_modules(self):
+        employee = get_user_model().objects.create_user(
+            username="restricted-employee",
+            email="employee@example.test",
+            password="Secure-test-Employee-572!",
+            is_active=True,
+            is_staff=True,
+        )
+        AdminAccountProfile.objects.create(user=employee, role="Employee")
+        client = Client()
+        client.force_login(employee)
+
+        dashboard = client.get("/admin/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, "No business modules are assigned")
+        self.assertContains(dashboard, "Database diagnostics are not available")
+        self.assertNotContains(dashboard, "Total clients")
+        self.assertEqual(
+            client.get(reverse("admin:business_client_changelist")).status_code,
+            403,
+        )
+
+
+class DashboardDateFilterTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser(
+            username="dashboard-owner",
+            email="dashboard-owner@example.test",
+            password="Secure-test-Dashboard-286!",
+        )
+        self.client.force_login(self.user)
+
+    def test_selected_dates_include_end_day_and_filter_dashboard_charts(self):
+        from business.models import Client as BusinessClient
+        from business.models import Expense, Invoice, Payment, Project
+
+        client = BusinessClient.objects.create(name="Dashboard Test Client")
+        project = Project.objects.create(
+            client=client,
+            name="Dashboard Test Project",
+            progress=60,
+        )
+        Project.objects.filter(pk=project.pk).update(
+            created_at=timezone.make_aware(datetime(2024, 2, 29, 12, 0))
+        )
+        invoice = Invoice.objects.create(
+            number="DASH-2024-01",
+            client=client,
+            project=project,
+            total_amount="100.00",
+        )
+        Payment.objects.create(
+            invoice=invoice,
+            amount="100.00",
+            received_at=datetime(2024, 2, 29).date(),
+        )
+        Expense.objects.create(
+            project=project,
+            description="Dashboard test expense",
+            amount="40.00",
+            incurred_at=datetime(2024, 2, 29).date(),
+        )
+
+        response = self.client.get(
+            "/admin/",
+            {"date_from": "2024-02-01", "date_to": "2024-02-29"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["revenue_chart"]), 1)
+        self.assertEqual(response.context["revenue_chart"][0]["revenue"], 100)
+        self.assertEqual(response.context["revenue_chart"][0]["expense"], 40)
+        self.assertEqual(len(response.context["project_completion_chart"]), 1)
+        self.assertEqual(response.context["project_completion_chart"][0]["progress"], 60)
+        self.assertContains(response, "Client growth · selected date range")
+        self.assertContains(response, "No support tickets were created in this date range.")
+
+    def test_invalid_date_range_falls_back_and_explains_fallback(self):
+        response = self.client.get(
+            "/admin/",
+            {"date_from": "2025-03-01", "date_to": "2025-02-28"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["dashboard_date_error"])
+        self.assertContains(response, "showing the last six months")
 
 
 class AdminAuthenticationTests(TestCase):
@@ -36,6 +197,11 @@ class AdminAuthenticationTests(TestCase):
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response["Location"])
+
+    def test_admin_brand_stylesheet_is_discoverable(self):
+        from django.contrib.staticfiles import finders
+
+        self.assertIsNotNone(finders.find("admin/cybershield_admin.css"))
 
     @override_settings(
         DEBUG=False,

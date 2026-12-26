@@ -22,6 +22,15 @@ py -3 -m venv ..\.venv
 
 `create_admin_account` creates only the authorized `rriscrazy@gmail.com` staff account, stores the name and Founder & CEO title, and never promotes an existing non-staff account. Enter the initial password privately at its hidden terminal prompts. It grants staff access, not superuser privileges or additional model permissions. If the account already exists, the command makes no changes.
 
+The verified owner receives a separate, idempotent business-permission group. Review the dry-run first, then apply only in the intended environment:
+
+```powershell
+& '..\.venv\Scripts\python.exe' manage.py grant_owner_permissions
+& '..\.venv\Scripts\python.exe' manage.py grant_owner_permissions --apply
+```
+
+The command refuses an account identity/status/role mismatch, grants only the existing registered business-model permissions needed for view/add/change, grants no delete or Django user/group administration permissions, and does not make the owner a superuser. The local development database was updated during this task; no production database was accessed or changed.
+
 Start the website and backend together:
 
 ```powershell
@@ -46,6 +55,8 @@ By default, local development stores:
 - Private PDFs and resumes: `%LOCALAPPDATA%\CyberShield\private\`
 
 These are outside the public web directory. Override paths with `CYBERSHIELD_DATA_DIR` or `CYBERSHIELD_DATABASE` in the process environment. Never place the private directory under a static or public media root.
+
+If `DATABASE_URL` is set, Django selects PostgreSQL instead of SQLite; the URL is read only from the process environment and must be treated as a secret. It does not import, copy, or migrate any SQLite records. If unset, local development continues using SQLite.
 
 ### Backup and restore
 
@@ -104,9 +115,24 @@ For an existing Render web service, use these values:
 
 The `.python-version` file pins Python 3.14.10. The Render configuration sets `DJANGO_DEBUG=false`, generates `DJANGO_SECRET_KEY` in Render, and uses `RENDER_EXTERNAL_HOSTNAME` to allow the service's exact Render hostname and corresponding HTTPS CSRF origin. Set `DJANGO_ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` in Render for any custom domains. Django trusts `X-Forwarded-Proto: https` from the Render TLS proxy, enabling secure redirects and secure session/CSRF cookies.
 
-The Blueprint uses a single paid web instance with a 1 GB persistent disk mounted at `/var/data`. `CYBERSHIELD_DATA_DIR=/var/data` places both `cybershield.sqlite3` and private uploaded files on that disk. Render free web services do not support persistent disks; do not remove the disk or use an ephemeral filesystem for production records. A disk is attached to one instance, so do not scale this SQLite deployment to multiple instances. Disk-backed deploys have a short interruption while Render replaces the single instance. Monitor disk usage and increase its size before it fills. Applying the Blueprint provisions paid resources; confirm the current Render pricing before applying it.
+The checked-in `render.yaml` currently selects the **free** web plan and sets `CYBERSHIELD_DATA_DIR=/tmp/cybershield`. That directory is ephemeral: the default Render configuration therefore uses SQLite without durable production storage. Do not treat it as a safe production database or assume that records survive a restart or redeploy. The Blueprint does not provision a disk or a PostgreSQL database.
 
-The start command applies Django migrations after Render mounts `/var/data`, then starts Gunicorn only if migrations succeed. Render disks are unavailable to build and pre-deploy commands, so migrations must run in the start command for this SQLite configuration. These migrations are additive; they do not reset or delete records. The Render disk starts empty and **does not automatically contain the local** `%LOCALAPPDATA%\CyberShield\cybershield.sqlite3` **database or private files**. Before sending production traffic, make a verified backup and perform a controlled, private transfer/restore of any existing local records and files to `/var/data`; keep rollback copies and verify record counts before opening the service. Never add the database, customer export, private files, or secret key to Git. If the persistent database is new and empty, run `python manage.py create_owner` from the Render Shell after the first successful migration; if restoring an existing database, do not create a duplicate owner.
+The Django settings support an optional PostgreSQL `DATABASE_URL`; when it is absent, local SQLite behavior is unchanged. Set `DATABASE_URL` only in an explicitly approved staging/production environment after preparing and verifying a backup. In non-debug mode, PostgreSQL connections require SSL. `dj-database-url` and Psycopg are included for this backend. No database URL, production connection, or migration is configured or executed by this repository change.
+
+PostgreSQL only changes the relational database. It does not make `CYBERSHIELD_DATA_DIR` or private uploads persistent; the current Render value `/tmp/cybershield` remains ephemeral. Configure and verify approved persistent private-file storage separately before relying on uploaded security reports, project documents, or resumes in production.
+
+### Safe SQLite-to-PostgreSQL preparation
+
+Do not point a live service at a new or empty PostgreSQL database. The application startup command runs `migrate` against the configured database, but schema migration alone does not copy SQLite data or private uploaded files. The following controlled sequence is required before switching:
+
+1. Obtain owner approval for any paid PostgreSQL service and create an isolated staging environment; do not activate paid Render resources as part of this code change.
+2. Freeze writes to the source during the final snapshot. Use SQLite's backup API (see [Backup and restore](#backup-and-restore)); run `PRAGMA quick_check`, retain the source database unchanged, and separately back up the matching private-file directory.
+3. Capture per-model and relationship counts from the source snapshot. Restore the snapshot into a disposable staging copy and exercise the complete data-transfer procedure there first; preserve primary keys, foreign keys, groups, permissions, and uploaded-file paths.
+4. Create an empty staging PostgreSQL database, set its `DATABASE_URL` only in staging, and run the project's additive Django migrations. Transfer data and private files using a tested, non-destructive procedure; do not use `flush`, `reset_db`, or an unverified fixture import.
+5. Compare model/table counts, key relationships, owner identity and permissions, private-file checks, login, and representative CRUD operations between the staged source and PostgreSQL copy. Keep the original SQLite snapshot and private files as rollback material.
+6. Only after owner sign-off, schedule a write freeze, take a final verified source backup, repeat the tested transfer, switch the production `DATABASE_URL`, and validate the deployed database before reopening writes. If any count or integrity check differs, stop and roll back; do not delete or overwrite the source.
+
+This repository does **not** contain an automated SQLite-to-PostgreSQL data copier, and no PostgreSQL server was available for an end-to-end migration test. The actual data-transfer procedure, production database connectivity, persistence, and production record counts remain unverified. Keep the current database unchanged until those checks can be completed in staging.
 
 When configuring an existing service manually, do not create a second Render service unnecessarily. If using the root `render.yaml` as a Blueprint for an existing service, make its `name` match the existing Render service before syncing.
 

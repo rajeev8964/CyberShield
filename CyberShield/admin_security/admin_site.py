@@ -1,7 +1,9 @@
 import hashlib
 import hmac
+import os
 from datetime import date, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.admin import AdminSite
@@ -11,6 +13,7 @@ from django.db.models import Avg, Count, DecimalField, F, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.dateparse import parse_date
 from django.utils import timezone
 
 from .forms import AdminLoginForm
@@ -101,6 +104,236 @@ class CyberShieldAdminSite(AdminSite):
             self._record_activity(request, "logout")
         return super().logout(request, extra_context)
 
+    def _navigation_groups(self, request):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Group
+        from business import models as business_models
+
+        def model_link(model, label, query=None):
+            model_admin = self._registry.get(model)
+            if model_admin is None:
+                return None
+            if model_admin.has_view_permission(request):
+                action = "changelist"
+            elif model_admin.has_add_permission(request):
+                action = "add"
+            else:
+                return None
+            url = reverse(
+                f"{self.name}:{model._meta.app_label}_{model._meta.model_name}_{action}"
+            )
+            path = url
+            if query:
+                url = f"{url}?{urlencode(query)}"
+            active = (
+                request.path == path
+                if path == reverse(f"{self.name}:index")
+                else request.path.startswith(path)
+            )
+            return {"label": label, "url": url, "active": active}
+
+        def group(label, entries):
+            links = [link for model, title in entries if (link := model_link(model, title))]
+            return {"label": label, "links": links} if links else None
+
+        def dashboard_anchor(label, anchor):
+            return {
+                "label": label,
+                "url": f"{reverse(f'{self.name}:index')}#{anchor}",
+                "active": False,
+            }
+
+        groups = [
+            {
+                "label": "Overview",
+                "links": [
+                    {
+                        "label": "Dashboard Overview",
+                        "url": reverse(f"{self.name}:index"),
+                        "active": request.path == reverse(f"{self.name}:index"),
+                    }
+                ],
+            },
+            group(
+                "Business management",
+                [
+                    (business_models.Client, "Clients"),
+                    (business_models.Enquiry, "Customer enquiries"),
+                    (business_models.Project, "Projects"),
+                    (business_models.ProjectDocument, "Project documents"),
+                    (business_models.Employee, "Employees"),
+                    (business_models.EmployeeTask, "Tasks"),
+                    (business_models.ServiceEntry, "Services"),
+                    (business_models.PricingEntry, "Pricing"),
+                ],
+            ),
+            group(
+                "Finance",
+                [
+                    (business_models.Payment, "Payments"),
+                    (business_models.Invoice, "Invoices"),
+                    (business_models.Expense, "Expenses"),
+                ],
+            ),
+            group(
+                "Cybersecurity",
+                [
+                    (business_models.SecurityReport, "Security reports"),
+                    (business_models.Project, "VAPT projects"),
+                    (business_models.Enquiry, "Security audits"),
+                ],
+            ),
+            group(
+                "Customer operations",
+                [
+                    (business_models.SupportTicket, "Support tickets"),
+                    (business_models.TicketReply, "Ticket replies"),
+                    (business_models.MeetingRequest, "Meetings"),
+                    (business_models.CallbackRequest, "Callback requests"),
+                    (business_models.InternshipApplication, "Internship applications"),
+                    (business_models.InternshipApplication, "Career management"),
+                    (business_models.AdminNotification, "Notifications"),
+                ],
+            ),
+            group(
+                "Website management",
+                [
+                    (business_models.BlogPost, "Blog posts"),
+                    (business_models.PortfolioEntry, "Portfolio"),
+                    (business_models.CaseStudy, "Case studies"),
+                    (business_models.FAQEntry, "FAQs"),
+                    (business_models.LegalPage, "Legal pages"),
+                    (business_models.SEOEntry, "SEO management"),
+                    (business_models.CompanyProfile, "Company profile"),
+                ],
+            ),
+        ]
+        audit_link = model_link(
+            business_models.Enquiry,
+            "Testing authorization",
+            {"request_type__exact": business_models.Enquiry.RequestType.SECURITY_AUDIT},
+        )
+        cybersecurity_group = next(
+            (item for item in groups if item and item["label"] == "Cybersecurity"),
+            None,
+        )
+        if audit_link and cybersecurity_group:
+            cybersecurity_group["links"].append(audit_link)
+
+        security_reports = model_link(
+            business_models.SecurityReport, "Vulnerability management",
+            {"remediation_status__exact": business_models.SecurityReport.RemediationStatus.OPEN},
+        )
+        remediation_tracking = model_link(
+            business_models.SecurityReport, "Remediation tracking",
+            {"remediation_status__exact": business_models.SecurityReport.RemediationStatus.IN_PROGRESS},
+        )
+        if security_reports and cybersecurity_group:
+            cybersecurity_group["links"].append(security_reports)
+        if remediation_tracking and cybersecurity_group:
+            cybersecurity_group["links"].append(remediation_tracking)
+
+        finance_group = next(
+            (item for item in groups if item and item["label"] == "Finance"),
+            None,
+        )
+        revenue_link = model_link(business_models.Payment, "Revenue")
+        if revenue_link and finance_group:
+            finance_group["links"].append(revenue_link)
+
+        system_links = []
+        can_view_any_business_model = any(
+            (model_admin := self._registry.get(model)) is not None
+            and model_admin.has_view_permission(request)
+            for model in self._registry
+            if model._meta.app_label == "business"
+        )
+        if can_view_any_business_model:
+            system_links.extend(
+                [
+                    dashboard_anchor("Database overview", "cs-database"),
+                    dashboard_anchor("Backup status", "cs-backup"),
+                ]
+            )
+        if any(
+            (model_admin := self._registry.get(model)) is not None
+            and model_admin.has_view_permission(request)
+            for model in (business_models.Payment, business_models.Expense)
+        ):
+            system_links.append(dashboard_anchor("Financial reports", "cs-financial"))
+        if any(
+            (model_admin := self._registry.get(model)) is not None
+            and model_admin.has_view_permission(request)
+            for model in (
+                business_models.Client,
+                business_models.Project,
+                business_models.Enquiry,
+                business_models.Invoice,
+                business_models.SupportTicket,
+                business_models.SecurityReport,
+            )
+        ):
+            system_links.append(dashboard_anchor("Analytics", "cs-charts"))
+        activity_link = model_link(business_models.AdminActivity, "Security logs")
+        if activity_link:
+            system_links.append(activity_link)
+
+        user_model = get_user_model()
+        for model, label in ((user_model, "User accounts"), (Group, "User permissions")):
+            link = model_link(model, label)
+            if link:
+                system_links.append(link)
+        if request.user.has_usable_password():
+            system_links.append(
+                {
+                    "label": "Settings · change password",
+                    "url": reverse(f"{self.name}:password_change"),
+                    "active": request.path.startswith(
+                        reverse(f"{self.name}:password_change")
+                    ),
+                }
+            )
+        if system_links:
+            groups.append({"label": "System management", "links": system_links})
+        return [item for item in groups if item and item["links"]]
+
+    def each_context(self, request):
+        context = super().each_context(request)
+        context["cs_navigation_groups"] = []
+        context["cs_unread_notification_count"] = 0
+        context["cs_notification_url"] = ""
+        context["cs_profile_url"] = ""
+        context["cs_admin_role"] = "Administrator"
+        if request.user.is_authenticated:
+            from business.models import AdminNotification
+
+            context["cs_navigation_groups"] = self._navigation_groups(request)
+            notification_admin = self._registry.get(AdminNotification)
+            if notification_admin and notification_admin.has_view_permission(request):
+                context["cs_unread_notification_count"] = AdminNotification.objects.filter(
+                    read_at__isnull=True
+                ).count()
+                context["cs_notification_url"] = reverse(
+                    f"{self.name}:business_adminnotification_changelist"
+                )
+            profile = AdminAccountProfile.objects.filter(user=request.user).first()
+            if profile:
+                context["cs_admin_role"] = profile.role
+
+            from django.contrib.auth import get_user_model
+
+            user_model_admin = self._registry.get(get_user_model())
+            if (
+                user_model_admin
+                and user_model_admin.has_change_permission(request, request.user)
+            ):
+                context["cs_profile_url"] = reverse(
+                    f"{self.name}:{request.user._meta.app_label}_{request.user._meta.model_name}_change",
+                    args=(request.user.pk,),
+                )
+        context["cs_admin_now"] = timezone.localtime()
+        return context
+
     def index(self, request, extra_context=None):
         from business.models import (
             AdminActivity,
@@ -132,6 +365,27 @@ class CyberShieldAdminSite(AdminSite):
         )
 
         now = timezone.localtime()
+        default_end_date = now.date()
+        default_start_index = now.year * 12 + now.month - 1 - 5
+        default_start_date = date(
+            default_start_index // 12,
+            default_start_index % 12 + 1,
+            1,
+        )
+        raw_start_date = request.GET.get("date_from", "").strip()
+        raw_end_date = request.GET.get("date_to", "").strip()
+        parsed_start_date = parse_date(raw_start_date) if raw_start_date else default_start_date
+        parsed_end_date = parse_date(raw_end_date) if raw_end_date else default_end_date
+        dashboard_date_error = ""
+        if (
+            parsed_start_date is None
+            or parsed_end_date is None
+            or parsed_start_date > parsed_end_date
+            or (parsed_end_date - parsed_start_date).days > 730
+        ):
+            parsed_start_date = default_start_date
+            parsed_end_date = default_end_date
+            dashboard_date_error = "Enter a valid range of up to two years; showing the last six months."
 
         def can_view(model):
             model_admin = self._registry.get(model)
@@ -292,13 +546,13 @@ class CyberShieldAdminSite(AdminSite):
                 )["amount"]
             )
             add_stat(
-                "Outstanding invoices",
+                "Pending payments",
                 f"₹{pending_amount:,.2f}",
                 Invoice,
                 "Balance due",
             )
         if can_view(Employee):
-            add_stat("Employees", Employee.objects.count(), Employee, "Staff records")
+            add_stat("Total employees", Employee.objects.count(), Employee, "Staff records")
         if can_view(InternshipApplication):
             add_stat(
                 "Internship applications",
@@ -355,7 +609,7 @@ class CyberShieldAdminSite(AdminSite):
                 incurred_at__month=now.month,
             ).aggregate(amount=Coalesce(Sum("amount"), Value(Decimal("0.00"))))["amount"]
             add_stat(
-                "Project expenses",
+                "Total expenses",
                 f"₹{expense_total:,.2f}",
                 Expense,
                 "All recorded expenses",
@@ -368,27 +622,33 @@ class CyberShieldAdminSite(AdminSite):
             )
         if can_view(Payment) and can_view(Expense):
             add_stat(
-                "Monthly net",
+                "Net profit",
                 f"₹{monthly_revenue - monthly_expenses:,.2f}",
                 Payment,
                 "Revenue less recorded expenses",
             )
 
-        six_months = []
-        month_labels = []
-        for offset in range(5, -1, -1):
-            month_index = now.month - 1 - offset
-            year = now.year + month_index // 12
-            month = month_index % 12 + 1
-            six_months.append((year, month))
-            month_labels.append(date(year, month, 1).strftime("%b %Y"))
-        start_year, start_month = six_months[0]
-        start_date = date(start_year, start_month, 1)
+        chart_months = []
+        cursor = date(parsed_start_date.year, parsed_start_date.month, 1)
+        final_month = date(parsed_end_date.year, parsed_end_date.month, 1)
+        while cursor <= final_month:
+            chart_months.append((cursor.year, cursor.month))
+            cursor = (
+                date(cursor.year + 1, 1, 1)
+                if cursor.month == 12
+                else date(cursor.year, cursor.month + 1, 1)
+            )
+        month_labels = [
+            date(year, month, 1).strftime("%b %Y") for year, month in chart_months
+        ]
         revenue_map = {}
         expense_map = {}
         if can_view(Payment):
             revenue_rows = (
-                Payment.objects.filter(received_at__gte=start_date)
+                Payment.objects.filter(
+                    received_at__gte=parsed_start_date,
+                    received_at__lte=parsed_end_date,
+                )
                 .values("received_at__year", "received_at__month")
                 .annotate(amount=Sum("amount"))
             )
@@ -398,7 +658,10 @@ class CyberShieldAdminSite(AdminSite):
             }
         if can_view(Expense):
             expense_rows = (
-                Expense.objects.filter(incurred_at__gte=start_date)
+                Expense.objects.filter(
+                    incurred_at__gte=parsed_start_date,
+                    incurred_at__lte=parsed_end_date,
+                )
                 .values("incurred_at__year", "incurred_at__month")
                 .annotate(amount=Sum("amount"))
             )
@@ -411,22 +674,33 @@ class CyberShieldAdminSite(AdminSite):
                 revenue_map.get(month, Decimal("0.00")) or Decimal("0.00"),
                 expense_map.get(month, Decimal("0.00")) or Decimal("0.00"),
             )
-            for month in six_months
+            for month in chart_months
         ]
         max_amount = max(chart_amounts, default=Decimal("0.00"))
         chart = []
-        for index, month in enumerate(six_months):
+        previous_revenue = None
+        for index, month in enumerate(chart_months):
             revenue_amount = revenue_map.get(month, Decimal("0.00")) or Decimal("0.00")
             expense_amount = expense_map.get(month, Decimal("0.00")) or Decimal("0.00")
+            revenue_growth = (
+                round(
+                    (revenue_amount - previous_revenue) * Decimal("100.0") / previous_revenue,
+                    1,
+                )
+                if previous_revenue
+                else None
+            )
             chart.append(
                 {
                     "label": month_labels[index],
                     "revenue": revenue_amount,
                     "expense": expense_amount,
+                    "revenue_growth": revenue_growth,
                     "revenue_height": int(revenue_amount * 100 / max_amount) if max_amount else 0,
                     "expense_height": int(expense_amount * 100 / max_amount) if max_amount else 0,
                 }
             )
+            previous_revenue = revenue_amount
 
         search_query = request.GET.get("q", "").strip()[:100]
         search_results = []
@@ -457,13 +731,17 @@ class CyberShieldAdminSite(AdminSite):
                     break
 
         service_demand = []
+        filtered_enquiries = None
         if can_view(Enquiry) and can_view(ServiceEntry):
+            filtered_enquiries = Enquiry.objects.filter(
+                created_at__date__range=(parsed_start_date, parsed_end_date)
+            )
             service_categories = {
                 name.casefold(): category
                 for name, category in ServiceEntry.objects.values_list("name", "category")
             }
             category_counts = {}
-            for row in Enquiry.objects.values("service").annotate(total=Count("pk")):
+            for row in filtered_enquiries.values("service").annotate(total=Count("pk")):
                 category = service_categories.get(row["service"].casefold(), "Other")
                 category_counts[category] = category_counts.get(category, 0) + row["total"]
             service_demand = [
@@ -472,6 +750,114 @@ class CyberShieldAdminSite(AdminSite):
                     category_counts.items(), key=lambda item: (-item[1], item[0])
                 )[:5]
             ]
+            largest_demand = max((item["count"] for item in service_demand), default=0)
+            for item in service_demand:
+                item["width"] = int(item["count"] * 100 / largest_demand) if largest_demand else 0
+
+        enquiry_conversion = None
+        if can_view(Enquiry):
+            filtered_enquiries = Enquiry.objects.filter(
+                created_at__date__range=(parsed_start_date, parsed_end_date)
+            )
+            enquiry_total = filtered_enquiries.count()
+            converted_enquiries = filtered_enquiries.filter(client__isnull=False).count()
+            enquiry_conversion = {
+                "total": enquiry_total,
+                "converted": converted_enquiries,
+                "rate": round(converted_enquiries * 100 / enquiry_total, 1)
+                if enquiry_total
+                else 0,
+            }
+
+        client_growth_chart = []
+        client_growth_has_data = False
+        if can_view(Client):
+            client_growth_rows = (
+                Client.objects.filter(
+                    created_at__date__range=(parsed_start_date, parsed_end_date)
+                )
+                .values("created_at__year", "created_at__month")
+                .annotate(total=Count("pk"))
+            )
+            client_growth_map = {
+                (row["created_at__year"], row["created_at__month"]): row["total"]
+                for row in client_growth_rows
+            }
+            client_growth_has_data = bool(client_growth_map)
+            largest_client_month = max(client_growth_map.values(), default=0)
+            client_growth_chart = [
+                {
+                    "label": month_labels[index],
+                    "count": client_growth_map.get(month, 0),
+                    "height": int(client_growth_map.get(month, 0) * 100 / largest_client_month)
+                    if largest_client_month
+                    else 0,
+                }
+                for index, month in enumerate(chart_months)
+            ]
+
+        project_completion_chart = []
+        if can_view(Project):
+            project_completion_chart = [
+                {"label": project.name, "progress": project.progress}
+                for project in Project.objects.filter(
+                    created_at__date__range=(parsed_start_date, parsed_end_date)
+                ).order_by("-progress", "name")[:8]
+            ]
+
+        payment_status_chart = []
+        payment_status_has_data = False
+        if can_view(Invoice):
+            payment_status_rows = (
+                Invoice.objects.filter(
+                    created_at__date__range=(parsed_start_date, parsed_end_date)
+                )
+                .values("status")
+                .annotate(total=Count("pk"))
+            )
+            payment_status_counts = {
+                row["status"]: row["total"] for row in payment_status_rows
+            }
+            payment_status_has_data = bool(payment_status_counts)
+            payment_status_chart = [
+                {"label": label, "count": payment_status_counts.get(value, 0)}
+                for value, label in Invoice.Status.choices
+            ]
+            largest_payment_status = max(
+                (item["count"] for item in payment_status_chart), default=0
+            )
+            for item in payment_status_chart:
+                item["width"] = (
+                    int(item["count"] * 100 / largest_payment_status)
+                    if largest_payment_status
+                    else 0
+                )
+
+        support_ticket_chart = []
+        support_tickets_have_data = False
+        if can_view(SupportTicket):
+            ticket_rows = (
+                SupportTicket.objects.filter(
+                    created_at__date__range=(parsed_start_date, parsed_end_date)
+                )
+                .values("status")
+                .annotate(total=Count("pk"))
+            )
+            ticket_counts = {row["status"]: row["total"] for row in ticket_rows}
+            support_tickets_have_data = bool(ticket_counts)
+            support_ticket_chart = [
+                {"label": label, "count": ticket_counts.get(value, 0)}
+                for value, label in SupportTicket.Status.choices
+            ]
+            largest_ticket_status = max(
+                (item["count"] for item in support_ticket_chart), default=0
+            )
+            for item in support_ticket_chart:
+                item["width"] = (
+                    int(item["count"] * 100 / largest_ticket_status)
+                    if largest_ticket_status
+                    else 0
+                )
 
         employee_workload = []
         if can_view(Employee) and can_view(EmployeeTask):
@@ -484,16 +870,44 @@ class CyberShieldAdminSite(AdminSite):
             )
 
         security_findings = []
+        security_findings_have_data = False
         if can_view(SecurityReport):
             severity_counts = dict(
-                SecurityReport.objects.values("severity")
+                SecurityReport.objects.filter(
+                    uploaded_at__date__range=(parsed_start_date, parsed_end_date)
+                )
+                .values("severity")
                 .annotate(total=Count("pk"))
                 .values_list("severity", "total")
             )
+            security_findings_have_data = bool(severity_counts)
             security_findings = [
                 {"label": label, "count": severity_counts.get(value, 0)}
                 for value, label in SecurityReport.Severity.choices
             ]
+            largest_severity = max(
+                (item["count"] for item in security_findings), default=0
+            )
+            for item in security_findings:
+                item["width"] = (
+                    int(item["count"] * 100 / largest_severity)
+                    if largest_severity
+                    else 0
+                )
+
+        record_count_by_app = {}
+        for model in dashboard_models:
+            if can_view(model):
+                app_name = model._meta.app_config.verbose_name
+                model_admin = self._registry[model]
+                record_count_by_app[app_name] = (
+                    record_count_by_app.get(app_name, 0)
+                    + model_admin.get_queryset(request).count()
+                )
+        database_record_counts = [
+            {"application": app_name, "records": count}
+            for app_name, count in sorted(record_count_by_app.items())
+        ]
 
         profile_role = AdminAccountProfile.objects.filter(user=request.user).values_list(
             "role", flat=True
@@ -518,15 +932,36 @@ class CyberShieldAdminSite(AdminSite):
                 (month["revenue"] or month["expense"]) for month in chart
             ),
             "can_view_financial_chart": can_view(Payment) or can_view(Expense),
+            "date_from": parsed_start_date.isoformat(),
+            "date_to": parsed_end_date.isoformat(),
+            "dashboard_date_error": dashboard_date_error,
             "search_query": search_query,
             "search_results": search_results,
             "search_was_submitted": bool(search_query),
             "service_demand": service_demand,
+            "enquiry_conversion": enquiry_conversion,
+            "client_growth_chart": client_growth_chart,
+            "client_growth_has_data": client_growth_has_data,
+            "project_completion_chart": project_completion_chart,
+            "payment_status_chart": payment_status_chart,
+            "payment_status_has_data": payment_status_has_data,
+            "support_ticket_chart": support_ticket_chart,
+            "support_tickets_have_data": support_tickets_have_data,
             "employee_workload": employee_workload,
             "security_findings": security_findings,
+            "security_findings_have_data": security_findings_have_data,
             "can_view_enquiries": can_view(Enquiry),
+            "can_view_clients": can_view(Client),
+            "can_view_projects": can_view(Project),
+            "can_view_invoices": can_view(Invoice),
+            "can_view_support_tickets": can_view(SupportTicket),
+            "can_view_service_demand": can_view(Enquiry) and can_view(ServiceEntry),
+            "can_view_employee_workload": can_view(Employee) and can_view(EmployeeTask),
             "can_view_activity": can_view(AdminActivity),
             "can_view_notifications": can_view(AdminNotification),
+            "can_view_database_overview": any(
+                can_view(model) for model in dashboard_models
+            ),
             "dashboard_integration_status": {
                 "Google Search Console": "Not connected",
                 "Google Analytics": "Not connected",
@@ -541,12 +976,28 @@ class CyberShieldAdminSite(AdminSite):
             "dashboard_email_status": email_status,
             "dashboard_refresh_date": now,
             "dashboard_role": profile_role or ("Superuser" if request.user.is_superuser else "Administrator"),
+            "database_record_counts": database_record_counts,
             "database_overview": {
-                "engine": connection.vendor,
+                "engine": (
+                    "PostgreSQL"
+                    if connection.vendor == "postgresql"
+                    else connection.vendor.capitalize()
+                ),
                 "tables": app_tables,
+                "connection_status": (
+                    "Connected to PostgreSQL"
+                    if connection.vendor == "postgresql"
+                    else f"Connected to {connection.vendor.capitalize()}"
+                ),
                 "migration_status": "Up to date" if not pending_migrations else f"{pending_migrations} pending",
-                "backup_status": "Not reported by this application",
-                "storage_status": "Not reported by this application",
+                "backup_status": "Not configured",
+                "storage_status": "Persistence not verified",
+                "deployment_status": (
+                    "Render"
+                    if os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+                    else "Local or other"
+                ),
+                "application_health": "Healthy",
             },
             "recent_enquiries": (
                 Enquiry.objects.select_related("assigned_to")[:6] if can_view(Enquiry) else []

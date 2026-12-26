@@ -1,5 +1,14 @@
 # Changelog
 
+## Owner permissions, dashboard, and database readiness
+
+- Added a dry-run-first, idempotent `grant_owner_permissions` command that verifies the Founder & CEO account, grants existing business-model view/add/change permissions, withholds delete and user/group administration permissions, and does not grant superuser status.
+- Reworked the Django admin navigation and shared administration shell with permission-filtered model links, responsive sidebar behavior, global search, notifications, profile/password actions, secure logout, theme controls, and reduced-motion support.
+- Added date-filtered database-backed charts for revenue/expenses, client growth, project completion, enquiry conversion, payment status, service demand, support tickets, and security-report severity; added accessible empty states and database/deployment diagnostics.
+- Added optional `DATABASE_URL` PostgreSQL settings while preserving SQLite when the variable is absent, plus Psycopg and URL-parser dependencies.
+- Corrected deployment documentation to reflect the checked-in free Render configuration and its ephemeral SQLite directory; documented staged migration safeguards and explicitly left production PostgreSQL provisioning/data migration unperformed.
+- Updated the local verified owner account's group permissions only; production records and permissions were not changed.
+
 ## Admin dashboard overview
 
 - Redesigned the Django admin overview with responsive metric cards, grouped links to existing business modules, global search, company/founder branding, and a live-site shortcut.

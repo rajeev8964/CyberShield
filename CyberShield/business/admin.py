@@ -158,7 +158,7 @@ class EnquiryAdmin(AuditedModelAdmin):
         "reference", "full_name", "email", "request_type", "service", "status",
         "assigned_to", "created_at",
     )
-    list_filter = ("status", "request_type", "created_at")
+    list_filter = ("status", "request_type", "authorized", "created_at")
     search_fields = ("reference", "full_name", "email", "phone", "service", "subject", "message")
     readonly_fields = ("reference", "created_at", "updated_at")
     autocomplete_fields = ("client", "assigned_to")
