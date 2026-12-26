@@ -270,3 +270,40 @@ class AdminDashboardDataTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "₹300.00")
         self.assertContains(response, "₹200.00")
+
+
+class PublicWebsiteRouteTests(TestCase):
+    def test_homepage_serves_nonempty_html(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response["Content-Type"])
+        body = b"".join(response.streaming_content)
+        self.assertIn(b"CYBER", body)
+        self.assertIn(b"SHIELD", body)
+        self.assertIn(b"<main", body)
+
+    def test_contact_page_serves_nonempty_html_and_api_client(self):
+        response = self.client.get("/contact/")
+        self.assertEqual(response.status_code, 200)
+        body = b"".join(response.streaming_content)
+        self.assertIn(b'id="contact-form"', body)
+        self.assertIn(b"/api/contact/", body)
+
+    def test_public_brand_assets_are_served(self):
+        for path, marker in (
+            ("/logo.svg", b"<svg"),
+            ("/shield.png", b""),
+            ("/rajeev-rathour.png", b""),
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                body = b"".join(response.streaming_content)
+                self.assertTrue(body)
+                if marker:
+                    self.assertIn(marker, body[:1024])
+
+    def test_csrf_endpoint_returns_token(self):
+        response = self.client.get("/api/csrf/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json().get("csrfToken"))
