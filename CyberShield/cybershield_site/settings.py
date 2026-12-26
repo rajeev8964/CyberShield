@@ -14,9 +14,9 @@ data_dir = Path(
         Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CyberShield",
     )
 )
-# Ensure the data directory exists on both persistent-disk and ephemeral deployments.
 data_dir.mkdir(parents=True, exist_ok=True)
 if not SECRET_KEY and DEBUG:
+    data_dir.mkdir(parents=True, exist_ok=True)
     secret_file = data_dir / "django-secret.key"
     try:
         with secret_file.open("x", encoding="ascii") as key_file:
