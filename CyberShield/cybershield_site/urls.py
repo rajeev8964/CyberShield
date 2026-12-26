@@ -1,0 +1,49 @@
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib import admin
+from django.contrib.auth import views as auth_views
+from django.http import FileResponse, Http404
+from django.urls import path, reverse_lazy
+
+from admin_security.admin_site import CyberShieldAdminSite
+
+
+admin.site = CyberShieldAdminSite()
+SITE_FILES = {
+    "index.html": "index.html",
+    "contact.html": "contact.html",
+    "logo.svg": "logo.svg",
+    "shield.png": "shield.png",
+    "rajeev-rathour.png": "rajeev-rathour.png",
+}
+
+
+def serve_site_file(request, filename):
+    file_path = Path(settings.BASE_DIR, SITE_FILES[filename])
+    if not file_path.is_file():
+        raise Http404
+    return FileResponse(file_path.open("rb"))
+
+
+urlpatterns = [
+    path("admin/password_reset/", auth_views.PasswordResetView.as_view(
+        template_name="registration/password_reset_form.html",
+        email_template_name="registration/password_reset_email.txt",
+        success_url=reverse_lazy("admin_password_reset_done"),
+    ), name="admin_password_reset"),
+    path("admin/password_reset/done/", auth_views.PasswordResetDoneView.as_view(
+        template_name="registration/password_reset_done.html",
+    ), name="admin_password_reset_done"),
+    path("admin/reset/<uidb64>/<token>/", auth_views.PasswordResetConfirmView.as_view(
+        template_name="registration/password_reset_confirm.html",
+        success_url=reverse_lazy("admin_password_reset_complete"),
+    ), name="admin_password_reset_confirm"),
+    path("admin/reset/done/", auth_views.PasswordResetCompleteView.as_view(
+        template_name="registration/password_reset_complete.html",
+    ), name="admin_password_reset_complete"),
+    path("admin/", admin.site.urls),
+    path("", serve_site_file, {"filename": "index.html"}, name="home"),
+    path("contact/", serve_site_file, {"filename": "contact.html"}, name="contact"),
+    path("<str:filename>", serve_site_file, name="site-file"),
+]
