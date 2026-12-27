@@ -1,10 +1,11 @@
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
-from django.http import FileResponse, Http404
-from django.urls import include, path, reverse_lazy
+from django.http import FileResponse, Http404, HttpResponse
+from django.urls import include, path, reverse, reverse_lazy
 from django.views.generic.base import RedirectView
 
 from business.views import private_file_download
@@ -27,7 +28,36 @@ def serve_site_file(request, filename):
     return FileResponse(file_path.open("rb"))
 
 
+PUBLIC_ORIGIN = "https://cybershield-company.onrender.com"
+VERIFICATION_FILE = "google00746359880680c5.html"
+
+
+def google_verification(request):
+    return HttpResponse("google-site-verification: " + VERIFICATION_FILE,
+                        content_type="text/html; charset=utf-8")
+
+
+def robots_txt(request):
+    return HttpResponse(
+        "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n"
+        f"Sitemap: {PUBLIC_ORIGIN}/sitemap.xml\n",
+        content_type="text/plain; charset=utf-8",
+    )
+
+
+def public_sitemap(request):
+    root = ET.Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
+    for name in ("home", "contact"):
+        entry = ET.SubElement(root, "url")
+        ET.SubElement(entry, "loc").text = PUBLIC_ORIGIN + reverse(name)
+    return HttpResponse(ET.tostring(root, encoding="utf-8", xml_declaration=True),
+                        content_type="application/xml; charset=utf-8")
+
+
 urlpatterns = [
+    path(VERIFICATION_FILE, google_verification),
+    path("robots.txt", robots_txt),
+    path("sitemap.xml", public_sitemap),
     path("admin/password_reset/", auth_views.PasswordResetView.as_view(
         template_name="registration/password_reset_form.html",
         email_template_name="registration/password_reset_email.txt",
