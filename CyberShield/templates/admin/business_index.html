@@ -98,6 +98,42 @@
 @media(max-width:900px){.cs-layout{grid-template-columns:1fr}.cs-top{align-items:flex-start;flex-direction:column}.cs-actions{justify-content:flex-start}}
 @media(max-width:580px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cs-stat{padding:12px}.cs-stat strong{font-size:18px}.cs-top{padding:15px}.cs-bars{gap:3px}.cs-growth-bars{gap:3px}.cs-module ul{grid-template-columns:1fr}.cs-db{grid-template-columns:1fr 1fr}.cs-table th,.cs-table td{padding:7px 5px}.cs-chart-row{grid-template-columns:minmax(75px,95px) minmax(45px,1fr) 32px;gap:7px}.cs-date-filters label{flex:1}.cs-date-filters input{width:100%}}
 @media(prefers-reduced-motion:reduce){.cs-dashboard *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.cs-stat:hover{transform:none}}
+
+/* Compact overview, shared by the light and dark admin themes. */
+.cs-dashboard {animation:none;min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
+.cs-dashboard .cs-top,.cs-dashboard .cs-stat,.cs-dashboard .cs-panel,.cs-dashboard .cs-module {border:1px solid var(--cs-border);border-radius:12px;box-shadow:none;background:var(--cs-card);min-width:0}
+.cs-dashboard .cs-top {padding:16px 18px;flex-direction:row;align-items:center}
+.cs-dashboard .cs-welcome-art {display:none}
+.cs-dashboard h1 {font-size:clamp(21px,3vw,26px);overflow-wrap:anywhere}
+.cs-dashboard .cs-kicker {font-size:11px;letter-spacing:.08em}
+.cs-dashboard .cs-panel {padding:16px;overflow-x:auto}
+.cs-dashboard .cs-stat {padding:15px;overflow-wrap:anywhere}
+.cs-dashboard .cs-stat:before {display:none}
+.cs-dashboard .cs-stat strong {font-size:clamp(18px,2vw,24px);line-height:1.3}
+.cs-dashboard .cs-stat :is(span,strong,small) {margin-left:0}
+.cs-dashboard .cs-stats {gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.cs-dashboard .cs-table :is(th,td) {vertical-align:top;overflow-wrap:anywhere}
+.cs-dashboard .cs-table tbody tr:hover {background:var(--darkened-bg)}
+.cs-dashboard .cs-quicklinks a,.cs-dashboard .cs-action-link {border-radius:8px;min-height:40px;box-sizing:border-box;display:inline-flex;align-items:center}
+.cs-dashboard a:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+@media (max-width:640px){
+  .cs-dashboard .cs-stats {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cs-dashboard .cs-stat,.cs-dashboard .cs-panel {padding:12px}
+  .cs-dashboard .cs-layout,.cs-dashboard .cs-dashboard-columns,.cs-dashboard .cs-workspace {grid-template-columns:minmax(0,1fr)}
+  .cs-dashboard .cs-table {min-width:420px}
+  .cs-dashboard .cs-date-filters {display:flex;flex-wrap:wrap}
+}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes csOverviewIn {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes csBarRise {from{transform:scaleY(0)}to{transform:scaleY(1)}}
+  .cs-dashboard .cs-stat,.cs-dashboard .cs-panel {animation:csOverviewIn .28s ease-out backwards}
+  .cs-dashboard .cs-stat:nth-child(2n){animation-delay:45ms}
+  .cs-dashboard .cs-panel {animation-delay:90ms}
+  .cs-dashboard .cs-bar,.cs-dashboard .cs-growth-fill {transform-origin:bottom;animation:csBarRise .38s .12s ease-out backwards}
+  .cs-dashboard :is(a.cs-stat,.cs-action-link,.cs-quicklinks a) {transition:transform .16s ease,border-color .16s ease}
+  .cs-dashboard :is(a.cs-stat,.cs-action-link,.cs-quicklinks a):hover {border-color:#4886df;transform:translateY(-2px)}
+}
+@media (prefers-reduced-motion:reduce){.cs-dashboard,.cs-dashboard * {animation:none!important;transition:none!important}}
 </style>
 {% endblock %}
 
@@ -112,9 +148,9 @@
   {% firstof request.user.get_short_name request.user.username as admin_name %}
   <header class="cs-top cs-welcome">
     <div class="cs-welcome-copy">
-      <span class="cs-kicker">CYBER SHIELD · OPERATIONS</span>
+      <span class="cs-kicker">CYBER SHIELD</span>
       <h1>Welcome, {{ admin_name }}</h1>
-      <p class="cs-note">{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST · Company overview</p>
+      <p class="cs-note">{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST</p>
     </div>
     <img class="cs-welcome-art" src="/shield.png" alt="" width="102" height="102">
   </header>
