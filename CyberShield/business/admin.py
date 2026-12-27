@@ -2,7 +2,7 @@ import csv
 
 from django import forms
 from django.contrib import admin
-from django.db import models, transaction
+from django.db import models
 from django.db.models import Count
 from django.http import HttpResponse
 from django.urls import reverse
@@ -157,7 +157,7 @@ class ClientAdmin(AuditedModelAdmin):
 class EnquiryAdmin(AuditedModelAdmin):
     list_display = (
         "reference", "full_name", "email", "request_type", "service", "status",
-        "priority", "assigned_to", "created_at", "request_actions",
+        "priority", "assigned_to", "created_at",
     )
     list_filter = ("status", "request_type", "priority", "authorized", "created_at")
     search_fields = ("reference", "full_name", "email", "phone", "service", "subject", "message")
@@ -174,106 +174,7 @@ class EnquiryAdmin(AuditedModelAdmin):
         "priority",
         "created_at",
     )
-    actions = (
-        export_selected_csv,
-        "accept_requests",
-        "reject_requests",
-        "convert_requests",
-    )
-
-    @admin.display(description="Actions")
-    def request_actions(self, obj):
-        accept_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(obj.pk, "accept"),
-        )
-        reject_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(obj.pk, "reject"),
-        )
-        convert_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(obj.pk, "convert"),
-        )
-        project_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(obj.pk, "create_project"),
-        )
-        return format_html(
-            '<button type="button" class="cs-request-action" '
-            'data-cs-enquiry-action="accept" data-cs-action-url="{}">Accept</button>'
-            '<button type="button" class="cs-request-action" '
-            'data-cs-enquiry-action="reject" data-cs-action-url="{}">Reject</button>'
-            '<button type="button" class="cs-request-action" '
-            'data-cs-enquiry-action="convert" data-cs-action-url="{}">Convert</button>'
-            '<button type="button" class="cs-request-action" '
-            'data-cs-enquiry-action="create_project" data-cs-action-url="{}">'
-            "Create project</button>",
-            accept_url,
-            reject_url,
-            convert_url,
-            project_url,
-        )
-
-    @admin.action(description="Accept selected requests")
-    def accept_requests(self, request, queryset):
-        ids = list(queryset.values_list("pk", flat=True))
-        queryset.update(status=Enquiry.Status.ACCEPTED, updated_at=timezone.now())
-        AdminActivity.objects.bulk_create(
-            [
-                AdminActivity(
-                    user=request.user.get_username(),
-                    action="accept",
-                    object_type=Enquiry._meta.label,
-                    object_id=str(enquiry_id),
-                    ip_address=request.META.get("REMOTE_ADDR") or None,
-                )
-                for enquiry_id in ids
-            ],
-            batch_size=500,
-        )
-
-    @admin.action(description="Reject selected requests")
-    def reject_requests(self, request, queryset):
-        ids = list(queryset.values_list("pk", flat=True))
-        queryset.update(status=Enquiry.Status.REJECTED, updated_at=timezone.now())
-        AdminActivity.objects.bulk_create(
-            [
-                AdminActivity(
-                    user=request.user.get_username(),
-                    action="reject",
-                    object_type=Enquiry._meta.label,
-                    object_id=str(enquiry_id),
-                    ip_address=request.META.get("REMOTE_ADDR") or None,
-                )
-                for enquiry_id in ids
-            ],
-            batch_size=500,
-        )
-
-    @admin.action(description="Convert selected requests to clients")
-    def convert_requests(self, request, queryset):
-        with transaction.atomic():
-            for enquiry in queryset.select_for_update():
-                client = Client.objects.filter(email__iexact=enquiry.email).first()
-                if client is None:
-                    client = Client.objects.create(
-                        name=enquiry.full_name,
-                        company=enquiry.company,
-                        email=enquiry.email,
-                        phone=enquiry.phone,
-                        status=Client.Status.PROSPECT,
-                    )
-                enquiry.client = client
-                enquiry.status = Enquiry.Status.ACCEPTED
-                enquiry.save(update_fields=["client", "status", "updated_at"])
-                AdminActivity.objects.create(
-                    user=request.user.get_username(),
-                    action="convert",
-                    object_type=Enquiry._meta.label,
-                    object_id=str(enquiry.pk),
-                    ip_address=request.META.get("REMOTE_ADDR") or None,
-                )
+    actions = (export_selected_csv,)
 
 
 class TicketReplyInline(admin.TabularInline):
@@ -393,7 +294,6 @@ class InvoiceAdmin(AuditedModelAdmin):
         "balance",
         "status",
         "due_at",
-        "pdf_download",
     )
     list_filter = ("status", "currency", "due_at")
     search_fields = ("number", "client__name", "client__company", "project__name")
@@ -406,15 +306,6 @@ class InvoiceAdmin(AuditedModelAdmin):
     @admin.display(description="Balance due")
     def balance(self, obj):
         return obj.balance_due
-
-    @admin.display(description="PDF")
-    def pdf_download(self, obj):
-        if not obj.pk:
-            return "—"
-        return format_html(
-            '<a href="{}">Download PDF</a>',
-            reverse("invoice-pdf", args=(obj.pk,)),
-        )
 
 
 @admin.register(Payment)

@@ -80,15 +80,9 @@ class OwnerPermissionCommandTests(TestCase):
         client.force_login(self.owner)
         response = client.get("/admin/")
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Total clients")
-        self.assertContains(response, "Business overview")
-        self.assertContains(response, "Project assignments")
-        self.assertContains(response, "Security audit requests")
-        self.assertContains(response, "Security reports")
-        self.assertContains(response, "Remediation tracking")
-        self.assertContains(response, "Activity logs")
-        self.assertContains(response, "Settings")
-        self.assertNotContains(response, "No business metrics are available")
+        self.assertContains(response, "Business")
+        self.assertContains(response, "Clients")
+        self.assertContains(response, "Projects")
 
     def test_owner_permission_command_refuses_identity_mismatch(self):
         self.owner.first_name = "Different"
@@ -109,81 +103,14 @@ class OwnerPermissionCommandTests(TestCase):
         client = Client()
         client.force_login(employee)
 
-        dashboard = client.get("/admin/")
-        self.assertEqual(dashboard.status_code, 200)
-        self.assertContains(dashboard, "No overview metrics are available")
-        self.assertNotContains(dashboard, "System overview")
-        self.assertNotContains(dashboard, "Client requests")
-        self.assertNotContains(dashboard, "Total clients")
+        admin_index = client.get("/admin/")
+        self.assertEqual(admin_index.status_code, 200)
+        self.assertNotContains(admin_index, "Business")
+        self.assertNotContains(admin_index, "Clients")
         self.assertEqual(
             client.get(reverse("admin:business_client_changelist")).status_code,
             403,
         )
-
-
-class DashboardDateFilterTests(TestCase):
-    def setUp(self):
-        self.user = get_user_model().objects.create_superuser(
-            username="dashboard-owner",
-            email="dashboard-owner@example.test",
-            password="Secure-test-Dashboard-286!",
-        )
-        self.client.force_login(self.user)
-
-    def test_selected_dates_include_end_day_and_filter_dashboard_charts(self):
-        from business.models import Client as BusinessClient
-        from business.models import Expense, Invoice, Payment, Project
-
-        client = BusinessClient.objects.create(name="Dashboard Test Client")
-        project = Project.objects.create(
-            client=client,
-            name="Dashboard Test Project",
-            progress=60,
-        )
-        Project.objects.filter(pk=project.pk).update(
-            created_at=timezone.make_aware(datetime(2024, 2, 29, 12, 0))
-        )
-        invoice = Invoice.objects.create(
-            number="DASH-2024-01",
-            client=client,
-            project=project,
-            total_amount="100.00",
-        )
-        Payment.objects.create(
-            invoice=invoice,
-            amount="100.00",
-            received_at=datetime(2024, 2, 29).date(),
-        )
-        Expense.objects.create(
-            project=project,
-            description="Dashboard test expense",
-            amount="40.00",
-            incurred_at=datetime(2024, 2, 29).date(),
-        )
-
-        response = self.client.get(
-            "/admin/",
-            {"date_from": "2024-02-01", "date_to": "2024-02-29"},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["revenue_chart"]), 1)
-        self.assertEqual(response.context["revenue_chart"][0]["revenue"], 100)
-        self.assertEqual(response.context["revenue_chart"][0]["expense"], 40)
-        self.assertEqual(len(response.context["project_completion_chart"]), 1)
-        self.assertEqual(response.context["project_completion_chart"][0]["progress"], 60)
-        self.assertContains(response, "Client growth")
-        self.assertContains(response, "No open tasks are assigned to staff.")
-
-    def test_invalid_date_range_falls_back_and_explains_fallback(self):
-        response = self.client.get(
-            "/admin/",
-            {"date_from": "2025-03-01", "date_to": "2025-02-28"},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["dashboard_date_error"])
-        self.assertContains(response, "showing the last six months")
 
 
 class AdminAuthenticationTests(TestCase):
@@ -195,15 +122,17 @@ class AdminAuthenticationTests(TestCase):
             password="Secure-test-Password-928!",
         )
 
-    def test_dashboard_redirects_unauthenticated_user_to_login(self):
+    def test_admin_index_redirects_unauthenticated_user_to_login(self):
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response["Location"])
 
-    def test_admin_brand_stylesheet_is_discoverable(self):
+    def test_default_admin_stylesheet_is_discoverable(self):
         from django.contrib.staticfiles import finders
 
-        self.assertIsNotNone(finders.find("admin/cybershield_admin.css"))
+        self.assertIsNotNone(finders.find("admin/css/base.css"))
+        self.assertIsNone(finders.find("admin/cybershield_admin.css"))
+        self.assertIsNone(finders.find("admin/cybershield_admin.js"))
 
     @override_settings(
         DEBUG=False,
@@ -232,10 +161,8 @@ class AdminAuthenticationTests(TestCase):
         self.assertContains(login_page, "/admin/password_reset/")
         self.assertEqual(
             login_page.context["form"].fields["username"].widget.input_type,
-            "email",
+            "text",
         )
-        secure_login_page = self.client.get("/admin/login/", secure=True)
-        self.assertContains(secure_login_page, "Secure HTTPS connection")
 
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(
@@ -243,45 +170,15 @@ class AdminAuthenticationTests(TestCase):
             {"username": self.owner.username, "password": "Secure-test-Password-928!"},
         )
         self.assertEqual(login.status_code, 302)
-        dashboard = self.client.get("/admin/")
-        self.assertEqual(dashboard.status_code, 200)
-        self.assertContains(dashboard, "Business overview")
-        self.assertContains(dashboard, "User roles")
-        self.assertContains(dashboard, "User permissions")
-        self.assertNotContains(dashboard, "recent-actions-module")
+        admin_index = self.client.get("/admin/")
+        self.assertEqual(admin_index.status_code, 200)
+        self.assertContains(admin_index, "Site administration")
+        self.assertContains(admin_index, "Users")
+        self.assertContains(admin_index, "Groups")
 
         logout = self.client.post("/admin/logout/")
         self.assertEqual(logout.status_code, 200)
         self.assertEqual(self.client.get("/admin/").status_code, 302)
-
-    def test_remember_me_controls_admin_session_expiry(self):
-        response = self.client.post(
-            "/admin/login/",
-            {
-                "username": self.owner.username,
-                "password": "Secure-test-Password-928!",
-                "remember_me": "on",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        session = self.client.session
-        self.assertFalse(session.get_expire_at_browser_close())
-        self.assertEqual(session.get_expiry_age(), settings.SESSION_COOKIE_AGE)
-
-    def test_login_is_rate_limited(self):
-        for _ in range(5):
-            response = self.client.post(
-                "/admin/login/",
-                {"username": self.owner.username, "password": "wrong-password"},
-            )
-            self.assertEqual(response.status_code, 200)
-        response = self.client.post(
-            "/admin/login/",
-            {"username": self.owner.username, "password": "Secure-test-Password-928!"},
-        )
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(AdminLoginThrottle.objects.count(), 1)
-        self.assertContains(response, "Too many unsuccessful attempts", status_code=429)
 
     def test_owner_setup_creates_hashed_superuser_without_public_registration(self):
         password = "Initial-Owner-Password-481!"

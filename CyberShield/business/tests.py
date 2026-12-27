@@ -1,28 +1,20 @@
 import uuid
 from datetime import timedelta
-from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 from django.test import Client as TestClient
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    AdminActivity,
     AdminNotification,
-    Attendance,
     Client,
-    Employee,
     Enquiry,
-    Invoice,
     MeetingRequest,
-    Payment,
-    Project,
     SecurityReport,
     SupportTicket,
 )
@@ -236,286 +228,32 @@ class ContactSubmissionTests(TestCase):
             validate_private_pdf(SimpleUploadedFile("large.pdf", b"%PDF-" + b"x" * (25 * 1024 * 1024)))
 
 
-class AdminDashboardDataTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.admin_user = get_user_model().objects.create_superuser(
-            username="dashboard-owner",
-            email="owner@example.test",
-            password="Secure-test-Password-932!",
-        )
-        cls.client_record = Client.objects.create(name="Dashboard Test Client")
-        cls.project_record = Project.objects.create(
-            client=cls.client_record,
-            name="Real project record",
-            status=Project.Status.ACTIVE,
-            progress=25,
-        )
-
-    def test_dashboard_uses_database_counts(self):
-        self.client.force_login(self.admin_user)
-        response = self.client.get("/admin/")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Total clients")
-        self.assertContains(response, "Active projects")
-        self.assertContains(response, "Project completion status")
-        self.assertContains(response, "1")
-        self.assertContains(response, "No client requests have been received yet.")
-        self.assertContains(response, "Request completed")
-        self.assertNotContains(response, "Application health</span><strong>Healthy")
-
-    def test_dashboard_revenue_and_pending_balance_use_real_payment_records(self):
-        invoice = Invoice.objects.create(
-            number="TEST-INV-001",
-            client=self.client_record,
-            total_amount=Decimal("500.00"),
-            status=Invoice.Status.SENT,
-        )
-        Payment.objects.create(invoice=invoice, amount=Decimal("200.00"))
-        self.client.force_login(self.admin_user)
-        response = self.client.get("/admin/")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "₹300.00")
-        self.assertContains(response, "₹200.00")
-
-    def test_dashboard_search_uses_accessible_admin_search_fields(self):
-        self.client.force_login(self.admin_user)
-        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Search results")
-        self.assertContains(response, "Dashboard Test Client")
-
-    def test_staff_dashboard_hides_metrics_and_links_without_model_permissions(self):
-        staff_user = get_user_model().objects.create_user(
-            username="dashboard-limited-staff",
-            password="Secure-test-Password-933!",
-            is_staff=True,
-        )
-        self.client.force_login(staff_user)
-        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "No overview metrics are available")
-        self.assertContains(response, "No matching records were found")
-        self.assertEqual(response.context["search_results"], [])
-        self.assertNotContains(response, "Total clients")
-
-    def test_staff_dashboard_shows_only_permitted_module_data(self):
-        staff_user = get_user_model().objects.create_user(
-            username="dashboard-client-viewer",
-            password="Secure-test-Password-934!",
-            is_staff=True,
-        )
-        permission = Permission.objects.get(
-            content_type__app_label="business",
-            codename="view_client",
-        )
-        staff_user.user_permissions.add(permission)
-        self.client.force_login(staff_user)
-        response = self.client.get("/admin/", {"q": "Dashboard Test Client"})
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Total clients")
-        self.assertContains(response, "Clients")
-        self.assertContains(response, "Dashboard Test Client")
-        self.assertNotContains(response, "Total enquiries")
-        self.assertNotContains(response, "Enquiries")
-        self.assertNotContains(response, "Database overview")
-        self.assertNotContains(response, "System overview")
-
-    def test_quick_actions_follow_add_permissions(self):
-        staff_user = get_user_model().objects.create_user(
-            username="dashboard-client-creator",
-            password="Secure-test-Password-935!",
-            is_staff=True,
-        )
-        self.client.force_login(staff_user)
-        response = self.client.get("/admin/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["quick_actions"], [])
-        self.assertNotContains(response, "Add client")
-
-        permission = Permission.objects.get(
-            content_type__app_label="business",
-            codename="add_client",
-        )
-        staff_user.user_permissions.add(permission)
-        response = self.client.get("/admin/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.context["quick_actions"],
-            [{"label": "Add client", "url": reverse("admin:business_client_add")}],
-        )
-
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
-        EMAIL_HOST="",
-        EMAIL_HOST_USER="",
-        EMAIL_HOST_PASSWORD="",
-        DEFAULT_FROM_EMAIL="",
-        EMAIL_SENDER_CONFIGURED=False,
-    )
-    def test_dashboard_does_not_claim_unconfigured_email_is_connected(self):
-        self.client.force_login(self.admin_user)
-        response = self.client.get("/admin/")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Email service configuration")
-        self.assertContains(response, "Setup required")
-        self.assertNotContains(response, "Connected</strong>")
-
-
-class DashboardManagementActionTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.admin_user = get_user_model().objects.create_superuser(
-            username="dashboard-actions-owner",
-            email="actions-owner@example.test",
-            password="Secure-test-Actions-941!",
-        )
-        cls.client_record = Client.objects.create(
-            name="Action Test Client",
-            email="action-client@example.test",
-        )
-
+class RemovedDashboardRouteTests(TestCase):
     def setUp(self):
-        self.client.force_login(self.admin_user)
+        account = get_user_model().objects.create_superuser(
+            username="removed-dashboard-admin",
+            email="removed-dashboard-admin@example.test",
+            password="Secure-test-Removed-Dashboard-836!",
+        )
+        self.client.force_login(account)
 
-    def project_payload(self, **overrides):
-        payload = {
-            "name": "Dashboard project",
-            "client": str(self.client_record.pk),
-            "service_category": Project.ServiceCategory.WEBSITE_DEVELOPMENT,
-            "requirements": "Real project description",
-            "start_date": "2026-12-27",
-            "deadline": "2027-01-31",
-            "budget": "125000.00",
-            "payment_status": Project.PaymentStatus.UNPAID,
-            "priority": Project.Priority.HIGH,
-            "status": Project.Status.PENDING,
-            "assigned_employee": "",
-            "enquiry_id": "",
-        }
-        payload.update(overrides)
-        return payload
+    def test_dashboard_only_routes_are_not_registered(self):
+        for url in (
+            "/api/admin/project/create/",
+            "/admin/invoice/1/pdf/",
+            "/admin/dashboard/enquiry/1/accept/",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
 
-    def test_project_create_endpoint_saves_real_project_and_logs_activity(self):
-        response = self.client.post(
-            reverse("business:admin-project-create"),
-            self.project_payload(),
+    def test_default_admin_index_remains_available(self):
+        account = get_user_model().objects.create_superuser(
+            username="default-admin",
+            email="default-admin@example.test",
+            password="Secure-test-Default-Admin-283!",
         )
-        self.assertEqual(response.status_code, 201)
-        project = Project.objects.get(name="Dashboard project")
-        self.assertEqual(project.client, self.client_record)
-        self.assertEqual(project.budget, Decimal("125000.00"))
-        self.assertEqual(project.priority, Project.Priority.HIGH)
-        self.assertTrue(
-            AdminActivity.objects.filter(
-                action="create",
-                object_type=Project._meta.label,
-                object_id=str(project.pk),
-            ).exists()
-        )
-
-        duplicate = self.client.post(
-            reverse("business:admin-project-create"),
-            self.project_payload(),
-        )
-        self.assertEqual(duplicate.status_code, 400)
-
-    def test_project_create_from_request_converts_enquiry_to_client(self):
-        enquiry = Enquiry.objects.create(
-            full_name="Request Client",
-            email="request-client@example.test",
-            phone="+91 9876543210",
-            service="Website Development",
-            budget="90000",
-            subject="New website request",
-            message="Create a real project from this request.",
-            priority=Enquiry.Priority.HIGH,
-        )
-        response = self.client.post(
-            reverse("business:admin-project-create"),
-            self.project_payload(
-                name=enquiry.subject,
-                client="",
-                enquiry_id=str(enquiry.pk),
-                budget=enquiry.budget,
-            ),
-        )
-        self.assertEqual(response.status_code, 201)
-        enquiry.refresh_from_db()
-        project = Project.objects.get(name=enquiry.subject)
-        self.assertIsNotNone(enquiry.client)
-        self.assertEqual(enquiry.client, project.client)
-        self.assertEqual(enquiry.status, Enquiry.Status.ACCEPTED)
-
-    def test_enquiry_actions_accept_reject_convert_and_open_project_modal(self):
-        enquiry = Enquiry.objects.create(
-            full_name="Action Request",
-            email="action-request@example.test",
-            phone="+91 9876543210",
-            service="Cyber Security",
-            subject="Security request",
-            message="Review this request.",
-        )
-        accept_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(enquiry.pk, "accept"),
-        )
-        response = self.client.post(accept_url)
+        self.client.force_login(account)
+        response = self.client.get(reverse("admin:index"))
         self.assertEqual(response.status_code, 200)
-        enquiry.refresh_from_db()
-        self.assertEqual(enquiry.status, Enquiry.Status.ACCEPTED)
-
-        reject_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(enquiry.pk, "reject"),
-        )
-        response = self.client.post(reject_url)
-        self.assertEqual(response.status_code, 200)
-        enquiry.refresh_from_db()
-        self.assertEqual(enquiry.status, Enquiry.Status.REJECTED)
-
-        convert_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(enquiry.pk, "convert"),
-        )
-        response = self.client.post(convert_url)
-        self.assertEqual(response.status_code, 200)
-        enquiry.refresh_from_db()
-        self.assertIsNotNone(enquiry.client)
-        self.assertEqual(enquiry.status, Enquiry.Status.ACCEPTED)
-
-        project_url = reverse(
-            "admin:dashboard_enquiry_action",
-            args=(enquiry.pk, "create_project"),
-        )
-        response = self.client.get(project_url)
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(f"create_project={enquiry.pk}", response["Location"])
-
-    def test_invoice_pdf_download_is_authorized_and_contains_real_totals(self):
-        invoice = Invoice.objects.create(
-            number="DASH-PDF-001",
-            client=self.client_record,
-            total_amount=Decimal("500.00"),
-            status=Invoice.Status.SENT,
-        )
-        Payment.objects.create(invoice=invoice, amount=Decimal("200.00"))
-        response = self.client.get(reverse("invoice-pdf", args=(invoice.pk,)))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/pdf")
-        self.assertIn("attachment", response["Content-Disposition"])
-        pdf = response.content
-        self.assertTrue(pdf.startswith(b"%PDF-1.4"))
-        self.assertIn(b"Total amount: INR 500.00", pdf)
-        self.assertIn(b"Balance due: INR 300.00", pdf)
-
-    def test_attendance_is_unique_per_employee_and_date(self):
-        employee = Employee.objects.create(
-            name="Attendance Employee",
-            email="attendance@example.test",
-            role=Employee.Role.DEVELOPMENT,
-        )
-        Attendance.objects.create(employee=employee, date=timezone.localdate())
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                Attendance.objects.create(employee=employee, date=timezone.localdate())
+        self.assertContains(response, "Site administration")
+        self.assertNotContains(response, "Business overview")

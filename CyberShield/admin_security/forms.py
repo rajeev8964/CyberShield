@@ -1,8 +1,6 @@
 import logging
 from smtplib import SMTPException
 
-from django import forms
-from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.mail import EmailMultiAlternatives
@@ -58,29 +56,6 @@ class AdminPasswordResetForm(PasswordResetForm):
                 "Admin password reset email delivery failed."
             )
         return delivered
-
-
-class AdminLoginForm(AdminAuthenticationForm):
-    remember_me = forms.BooleanField(required=False)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["username"].label = "Email address"
-        self.fields["username"].widget = forms.EmailInput(
-            attrs={
-                "autocomplete": "username",
-                "autocapitalize": "none",
-                "spellcheck": "false",
-                "class": "auth-input",
-            }
-        )
-        self.fields["password"].widget.attrs.update(
-            {
-                "autocomplete": "current-password",
-                "class": "auth-input",
-            }
-        )
-        self.fields["remember_me"].widget.attrs["class"] = "auth-checkbox"
 
 
 class AdminSetPasswordForm(SetPasswordForm):
