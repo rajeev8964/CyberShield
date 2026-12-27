@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: CyberShield-company
+    name: CyberShield
     runtime: python
     rootDir: CyberShield
     branch: main
