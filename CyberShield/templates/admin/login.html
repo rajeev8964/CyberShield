@@ -1,9 +1,25 @@
 {% extends "registration/auth_base.html" %}
 
-{% block title %}Secure Admin Portal | Cyber Shield{% endblock %}
+{% block title %}Admin sign in | Cyber Shield{% endblock %}
 {% block card_class %}{% if form.errors and not login_throttled %}has-errors{% endif %}{% endblock %}
 
 {% block card_content %}
+<style>
+  body::after, .brand-logo { animation: none; }
+  .auth-emblem::before, .auth-emblem::after, .auth-emblem .scanline { display:none; }
+  .auth-emblem { width:50px; height:50px; margin:0 auto 14px; box-shadow:none; }
+  .auth-emblem svg { width:34px; height:34px; filter:none; }
+  .auth-heading { margin:24px 0; }
+  .auth-heading h1 { font-size:clamp(24px,5vw,28px); }
+  .auth-card { border-radius:18px; box-shadow:0 16px 44px rgba(15,49,90,.12); }
+  .auth-card .primary-button { box-shadow:none; background:#125dc6; }
+  .auth-card .primary-button:hover:not(:disabled) { background:#104eaa; box-shadow:none; transform:translateY(-1px); }
+  @media (prefers-reduced-motion:no-preference) {
+    .auth-card { animation-duration:.32s; }
+    .auth-emblem svg path:last-child { stroke-dasharray:24; animation:csTick .42s .2s ease-out backwards; }
+    @keyframes csTick { from { stroke-dashoffset:24; } to { stroke-dashoffset:0; } }
+  }
+</style>
 <header class="auth-heading">
   <div class="auth-emblem" aria-hidden="true">
     <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -12,9 +28,8 @@
     </svg>
     <span class="scanline"></span>
   </div>
-  <p class="auth-kicker">Cybersecurity operations</p>
-  <h1>Secure Admin Portal</h1>
-  <p class="auth-subtitle">Authorized Personnel Only</p>
+  <h1>Admin sign in</h1>
+  <p class="auth-subtitle">Sign in with your staff account.</p>
 </header>
 
 {% if login_throttled %}
@@ -49,17 +64,11 @@
   </div>
   <button class="primary-button" type="submit">
     <span class="spinner" aria-hidden="true"></span>
-    <span data-button-label>Secure Login</span>
+    <span data-button-label>Sign in</span>
   </button>
 </form>
 
-<p class="security-note">
-  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-    <rect x="3" y="8" width="14" height="10" rx="2"></rect>
-    <path d="M6 8V5a4 4 0 0 1 8 0v3"></path>
-  </svg>
-  Sign-in is protected by Django sessions, CSRF validation, and server-side rate limiting.
-</p>
+
 <div class="auth-divider"></div>
 <div class="auth-bottom">
   <a class="back-link" href="{% url 'home' %}">← Back to Website</a>
