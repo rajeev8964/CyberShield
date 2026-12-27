@@ -339,43 +339,6 @@ class EmployeeTask(models.Model):
         return self.title
 
 
-class Attendance(models.Model):
-    class Status(models.TextChoices):
-        PRESENT = "present", "Present"
-        ABSENT = "absent", "Absent"
-        ON_LEAVE = "on_leave", "On leave"
-        HOLIDAY = "holiday", "Holiday"
-
-    employee = models.ForeignKey(
-        Employee,
-        on_delete=models.CASCADE,
-        related_name="attendance_records",
-    )
-    date = models.DateField()
-    check_in = models.TimeField(null=True, blank=True)
-    check_out = models.TimeField(null=True, blank=True)
-    status = models.CharField(
-        max_length=12,
-        choices=Status.choices,
-        default=Status.PRESENT,
-    )
-    notes = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["-date", "employee__name"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=("employee", "date"),
-                name="business_attendance_employee_date_unique",
-            )
-        ]
-
-    def __str__(self):
-        return f"{self.employee.name} · {self.date} · {self.get_status_display()}"
-
-
 class ProjectDocument(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="documents")
     title = models.CharField(max_length=160)
@@ -614,23 +577,6 @@ class AdminActivity(models.Model):
 
     def __str__(self):
         return f"{self.created_at:%Y-%m-%d %H:%M} · {self.user} · {self.action}"
-
-
-class AdminNotification(models.Model):
-    enquiry = models.OneToOneField(
-        Enquiry, null=True, blank=True, on_delete=models.CASCADE, related_name="notification"
-    )
-    title = models.CharField(max_length=180)
-    message = models.CharField(max_length=500)
-    admin_url = models.CharField(max_length=300, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    read_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return self.title
 
 
 class PublicSubmissionThrottle(models.Model):

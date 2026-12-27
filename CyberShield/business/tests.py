@@ -1,17 +1,17 @@
 import uuid
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
 from django.test import Client as TestClient
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    AdminNotification,
     Client,
     Enquiry,
     MeetingRequest,
@@ -58,7 +58,6 @@ class ContactSubmissionTests(TestCase):
         self.assertEqual(first.status_code, 201)
         self.assertTrue(first.json()["saved"])
         self.assertEqual(Enquiry.objects.count(), 1)
-        self.assertEqual(AdminNotification.objects.count(), 1)
 
         duplicate = self.submit(idempotency_key=submission_key)
         self.assertEqual(duplicate.status_code, 200)
@@ -119,6 +118,23 @@ class ContactSubmissionTests(TestCase):
         response = self.client.get("/api/services/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["services"]), 52)
+
+    @override_settings(
+        EMAIL_BACKEND="transactional_provider.EmailBackend",
+        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+        EMAIL_HOST="",
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+    )
+    def test_contact_notifications_use_configured_transactional_backend(self):
+        with patch("business.views.send_mail", return_value=1) as send_mail:
+            response = self.submit()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.json()["emailSent"])
+        self.assertEqual(send_mail.call_count, 2)
 
     def test_non_staff_cannot_download_security_reports(self):
         owner = Client.objects.create(name="Report Owner")

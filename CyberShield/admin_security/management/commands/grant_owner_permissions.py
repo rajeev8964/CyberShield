@@ -7,12 +7,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from admin_security.models import AdminAccountProfile
-
-
 OWNER_EMAIL = "rriscrazy@gmail.com"
 OWNER_NAME = "Rajeev Rathour"
-OWNER_ROLE = "Founder & CEO"
 OWNER_GROUP = "Cyber Shield Founder & CEO"
 
 
@@ -42,17 +38,14 @@ class Command(BaseCommand):
             )
 
         owner = matches[0]
-        profile = AdminAccountProfile.objects.filter(user=owner).first()
         if (
             owner.get_full_name().strip() != OWNER_NAME
-            or profile is None
-            or profile.role != OWNER_ROLE
             or not owner.is_active
             or not owner.is_staff
             or owner.is_superuser
         ):
             raise CommandError(
-                "The account identity, Founder & CEO profile, or staff status did not verify. "
+                "The account identity or staff status did not verify. "
                 "No permissions were changed."
             )
 

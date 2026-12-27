@@ -21,7 +21,7 @@ from django.core.management import call_command
 from business.models import AdminActivity
 
 from .email_backend import EmailDeliveryError, ResendEmailBackend
-from .models import AdminAccountProfile, AdminLoginThrottle
+from .models import AdminLoginThrottle
 from .views import email_delivery_state
 
 
@@ -36,7 +36,6 @@ class OwnerPermissionCommandTests(TestCase):
             is_active=True,
             is_staff=True,
         )
-        AdminAccountProfile.objects.create(user=self.owner, role="Founder & CEO")
 
     def test_owner_permission_command_dry_run_does_not_change_access(self):
         output = StringIO()
@@ -99,7 +98,6 @@ class OwnerPermissionCommandTests(TestCase):
             is_active=True,
             is_staff=True,
         )
-        AdminAccountProfile.objects.create(user=employee, role="Employee")
         client = Client()
         client.force_login(employee)
 
@@ -210,7 +208,6 @@ class AdminAuthenticationTests(TestCase):
         self.assertFalse(account.is_superuser)
         self.assertNotEqual(account.password, password)
         self.assertTrue(account.check_password(password))
-        self.assertEqual(account.admin_account_profile.role, "Founder & CEO")
 
     def test_admin_setup_does_not_promote_or_change_existing_account(self):
         existing = get_user_model().objects.create_user(

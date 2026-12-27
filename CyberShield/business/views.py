@@ -16,10 +16,11 @@ from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
+from admin_security.views import email_delivery_state
+
 from .forms import ContactEnquiryForm
 from .models import (
     CallbackRequest,
-    AdminNotification,
     Enquiry,
     InternshipApplication,
     MeetingRequest,
@@ -81,11 +82,7 @@ def _rate_limited(key, now):
 
 
 def _send_enquiry_notifications(enquiry):
-    if not (
-        settings.EMAIL_HOST
-        and settings.EMAIL_HOST_USER
-        and settings.EMAIL_HOST_PASSWORD
-    ):
+    if email_delivery_state() == "pending":
         return False
     owner_body = (
         f"New Cyber Shield enquiry {enquiry.reference}\n"
@@ -185,12 +182,6 @@ def submit_contact_enquiry(request):
                     subject=enquiry.subject,
                     message=enquiry.message,
                 )
-            AdminNotification.objects.create(
-                enquiry=enquiry,
-                title=f"New {enquiry.get_request_type_display().lower()}",
-                message=f"{enquiry.reference} · {enquiry.subject}",
-                admin_url=f"/admin/business/enquiry/{enquiry.pk}/change/",
-            )
     except IntegrityError:
         duplicate = Enquiry.objects.filter(idempotency_key=values["idempotency_key"]).first()
         if duplicate:

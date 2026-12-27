@@ -7,12 +7,9 @@ from django.db.models import Count
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils.html import format_html
-from django.utils import timezone
 
 from .models import (
     AdminActivity,
-    AdminNotification,
-    Attendance,
     BlogPost,
     CallbackRequest,
     CaseStudy,
@@ -357,22 +354,6 @@ class EmployeeAdmin(AuditedModelAdmin):
     readonly_fields = ("created_at", "updated_at")
 
 
-@admin.register(Attendance)
-class AttendanceAdmin(AuditedModelAdmin):
-    list_display = (
-        "date",
-        "employee",
-        "status",
-        "check_in",
-        "check_out",
-        "updated_at",
-    )
-    list_filter = ("status", "date")
-    search_fields = ("employee__employee_id", "employee__name", "notes")
-    autocomplete_fields = ("employee",)
-    readonly_fields = ("created_at", "updated_at")
-
-
 @admin.register(SecurityReport)
 class SecurityReportAdmin(AuditedModelAdmin):
     list_display = ("title", "client", "report_type", "severity", "remediation_status", "uploaded_at", "secure_download")
@@ -498,37 +479,6 @@ class AdminActivityAdmin(AuditedModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
-
-
-@admin.register(AdminNotification)
-class AdminNotificationAdmin(AuditedModelAdmin):
-    list_display = ("created_at", "title", "message", "read_at")
-    list_filter = ("read_at", "created_at")
-    search_fields = ("title", "message", "enquiry__reference", "enquiry__email")
-    readonly_fields = ("enquiry", "title", "message", "admin_url", "created_at", "read_at")
-    actions = ("mark_notifications_read",)
-
-    def has_add_permission(self, request):
-        return False
-
-    @admin.action(description="Mark selected notifications as read")
-    def mark_notifications_read(self, request, queryset):
-        unread = queryset.filter(read_at__isnull=True)
-        notification_ids = list(unread.values_list("pk", flat=True))
-        unread.update(read_at=timezone.now())
-        AdminActivity.objects.bulk_create(
-            [
-                AdminActivity(
-                    user=request.user.get_username(),
-                    action="mark_read",
-                    object_type=AdminNotification._meta.label,
-                    object_id=str(notification_id),
-                    ip_address=request.META.get("REMOTE_ADDR") or None,
-                )
-                for notification_id in notification_ids
-            ],
-            batch_size=500,
-        )
 
 
 @admin.register(TicketReply)
