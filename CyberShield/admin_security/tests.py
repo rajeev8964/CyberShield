@@ -243,8 +243,10 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(login.status_code, 302)
         dashboard = self.client.get("/admin/")
         self.assertEqual(dashboard.status_code, 200)
-        self.assertContains(dashboard, "Users")
-        self.assertContains(dashboard, "Groups")
+        self.assertContains(dashboard, "Workspace modules")
+        self.assertContains(dashboard, "User accounts")
+        self.assertContains(dashboard, "User permissions")
+        self.assertNotContains(dashboard, "recent-actions-module")
 
         logout = self.client.post("/admin/logout/")
         self.assertEqual(logout.status_code, 200)

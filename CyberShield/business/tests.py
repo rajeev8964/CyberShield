@@ -241,7 +241,7 @@ class AdminDashboardDataTests(TestCase):
             password="Secure-test-Password-932!",
         )
         cls.client_record = Client.objects.create(name="Dashboard Test Client")
-        Project.objects.create(
+        cls.project_record = Project.objects.create(
             client=cls.client_record,
             name="Real project record",
             status=Project.Status.ACTIVE,
@@ -254,8 +254,12 @@ class AdminDashboardDataTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Total clients")
         self.assertContains(response, "Active projects")
+        self.assertContains(response, "Active projects &amp; upcoming work")
+        self.assertContains(response, "Real project record")
         self.assertContains(response, "1")
         self.assertContains(response, "No enquiries have been received yet.")
+        self.assertContains(response, "Request completed")
+        self.assertNotContains(response, "Application health</span><strong>Healthy")
 
     def test_dashboard_revenue_and_pending_balance_use_real_payment_records(self):
         invoice = Invoice.objects.create(
@@ -311,6 +315,32 @@ class AdminDashboardDataTests(TestCase):
         self.assertContains(response, "Dashboard Test Client")
         self.assertNotContains(response, "Total enquiries")
         self.assertNotContains(response, "Enquiries")
+        self.assertNotContains(response, "Database overview")
+        self.assertContains(response, "Database diagnostics are not available")
+
+    def test_quick_actions_follow_add_permissions(self):
+        staff_user = get_user_model().objects.create_user(
+            username="dashboard-client-creator",
+            password="Secure-test-Password-935!",
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
+        response = self.client.get("/admin/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["quick_actions"], [])
+        self.assertNotContains(response, "Add client")
+
+        permission = Permission.objects.get(
+            content_type__app_label="business",
+            codename="add_client",
+        )
+        staff_user.user_permissions.add(permission)
+        response = self.client.get("/admin/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["quick_actions"],
+            [{"label": "Add client", "url": reverse("admin:business_client_add")}],
+        )
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",

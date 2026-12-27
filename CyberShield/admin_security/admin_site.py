@@ -108,6 +108,7 @@ class CyberShieldAdminSite(AdminSite):
         from django.contrib.auth import get_user_model
         from django.contrib.auth.models import Group
         from business import models as business_models
+        user_model = get_user_model()
 
         def model_link(model, label, query=None):
             model_admin = self._registry.get(model)
@@ -168,7 +169,7 @@ class CyberShieldAdminSite(AdminSite):
                 ],
             ),
             group(
-                "Finance",
+                "Financial management",
                 [
                     (business_models.Payment, "Payments"),
                     (business_models.Invoice, "Invoices"),
@@ -176,7 +177,7 @@ class CyberShieldAdminSite(AdminSite):
                 ],
             ),
             group(
-                "Cybersecurity",
+                "Cybersecurity operations",
                 [
                     (business_models.SecurityReport, "Security reports"),
                     (business_models.Project, "VAPT projects"),
@@ -184,15 +185,18 @@ class CyberShieldAdminSite(AdminSite):
                 ],
             ),
             group(
-                "Customer operations",
+                "Customer relationship",
                 [
                     (business_models.SupportTicket, "Support tickets"),
                     (business_models.TicketReply, "Ticket replies"),
                     (business_models.MeetingRequest, "Meetings"),
                     (business_models.CallbackRequest, "Callback requests"),
+                ],
+            ),
+            group(
+                "Human resources",
+                [
                     (business_models.InternshipApplication, "Internship applications"),
-                    (business_models.InternshipApplication, "Career management"),
-                    (business_models.AdminNotification, "Notifications"),
                 ],
             ),
             group(
@@ -214,7 +218,7 @@ class CyberShieldAdminSite(AdminSite):
             {"request_type__exact": business_models.Enquiry.RequestType.SECURITY_AUDIT},
         )
         cybersecurity_group = next(
-            (item for item in groups if item and item["label"] == "Cybersecurity"),
+            (item for item in groups if item and item["label"] == "Cybersecurity operations"),
             None,
         )
         if audit_link and cybersecurity_group:
@@ -233,8 +237,17 @@ class CyberShieldAdminSite(AdminSite):
         if remediation_tracking and cybersecurity_group:
             cybersecurity_group["links"].append(remediation_tracking)
 
+        notification_link = model_link(business_models.AdminNotification, "Notifications")
+        if notification_link:
+            notification_link["count"] = business_models.AdminNotification.objects.filter(
+                read_at__isnull=True
+            ).count()
+            groups.append(
+                {"label": "Notifications", "links": [notification_link]}
+            )
+
         finance_group = next(
-            (item for item in groups if item and item["label"] == "Finance"),
+            (item for item in groups if item and item["label"] == "Financial management"),
             None,
         )
         revenue_link = model_link(business_models.Payment, "Revenue")
@@ -242,13 +255,12 @@ class CyberShieldAdminSite(AdminSite):
             finance_group["links"].append(revenue_link)
 
         system_links = []
-        can_view_any_business_model = any(
+        has_system_access = request.user.is_superuser or any(
             (model_admin := self._registry.get(model)) is not None
             and model_admin.has_view_permission(request)
-            for model in self._registry
-            if model._meta.app_label == "business"
+            for model in (business_models.AdminActivity, user_model, Group)
         )
-        if can_view_any_business_model:
+        if has_system_access:
             system_links.extend(
                 [
                     dashboard_anchor("Database overview", "cs-database"),
@@ -278,23 +290,43 @@ class CyberShieldAdminSite(AdminSite):
         if activity_link:
             system_links.append(activity_link)
 
-        user_model = get_user_model()
         for model, label in ((user_model, "User accounts"), (Group, "User permissions")):
             link = model_link(model, label)
             if link:
                 system_links.append(link)
-        if request.user.has_usable_password():
-            system_links.append(
+        if system_links:
+            groups.append({"label": "System administration", "links": system_links})
+
+        account_links = []
+        user_model_admin = self._registry.get(user_model)
+        if user_model_admin and user_model_admin.has_change_permission(request, request.user):
+            account_links.append(
                 {
-                    "label": "Settings · change password",
+                    "label": "My profile",
+                    "url": reverse(
+                        f"{self.name}:{user_model._meta.app_label}_{user_model._meta.model_name}_change",
+                        args=(request.user.pk,),
+                    ),
+                    "active": request.path.startswith(
+                        reverse(
+                            f"{self.name}:{user_model._meta.app_label}_{user_model._meta.model_name}_change",
+                            args=(request.user.pk,),
+                        )
+                    ),
+                }
+            )
+        if request.user.has_usable_password():
+            account_links.append(
+                {
+                    "label": "Change password",
                     "url": reverse(f"{self.name}:password_change"),
                     "active": request.path.startswith(
                         reverse(f"{self.name}:password_change")
                     ),
                 }
             )
-        if system_links:
-            groups.append({"label": "System management", "links": system_links})
+        if account_links:
+            groups.append({"label": "Account", "links": account_links})
         return [item for item in groups if item and item["links"]]
 
     def each_context(self, request):
@@ -363,6 +395,8 @@ class CyberShieldAdminSite(AdminSite):
             BlogPost,
             CompanyProfile,
         )
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Group
 
         now = timezone.localtime()
         default_end_date = now.date()
@@ -627,6 +661,91 @@ class CyberShieldAdminSite(AdminSite):
                 Payment,
                 "Revenue less recorded expenses",
             )
+
+        quick_actions = []
+        for model, label in (
+            (Client, "Add client"),
+            (Project, "Create project"),
+            (Employee, "Add employee"),
+            (Invoice, "Create invoice"),
+            (EmployeeTask, "Assign task"),
+            (SecurityReport, "Upload security report"),
+            (MeetingRequest, "Schedule meeting"),
+        ):
+            model_admin = self._registry.get(model)
+            if model_admin and model_admin.has_add_permission(request):
+                quick_actions.append(
+                    {
+                        "label": label,
+                        "url": reverse(
+                            f"{self.name}:{model._meta.app_label}_{model._meta.model_name}_add"
+                        ),
+                    }
+                )
+        support_admin = self._registry.get(SupportTicket)
+        if support_admin:
+            if support_admin.has_view_permission(request):
+                quick_actions.append(
+                    {
+                        "label": "Manage support tickets",
+                        "url": reverse(
+                            f"{self.name}:business_supportticket_changelist"
+                        ),
+                    }
+                )
+            elif support_admin.has_add_permission(request):
+                quick_actions.append(
+                    {
+                        "label": "Create support ticket",
+                        "url": reverse(f"{self.name}:business_supportticket_add"),
+                    }
+                )
+
+        active_projects = []
+        project_admin = self._registry.get(Project)
+        if project_admin and project_admin.has_view_permission(request):
+            project_url_action = (
+                "change"
+                if project_admin.has_change_permission(request)
+                else "changelist"
+            )
+            project_url_name = (
+                f"{self.name}:business_project_{project_url_action}"
+            )
+            active_projects = [
+                {
+                    "record": project,
+                    "url": reverse(
+                        project_url_name,
+                        args=(project.pk,) if project_url_action == "change" else None,
+                    ),
+                }
+                for project in Project.objects.filter(status=Project.Status.ACTIVE)
+                .prefetch_related("employees")
+                .order_by("deadline", "name")[:6]
+            ]
+
+        recent_security_reports = []
+        security_admin = self._registry.get(SecurityReport)
+        if security_admin and security_admin.has_view_permission(request):
+            report_url_action = (
+                "change"
+                if security_admin.has_change_permission(request)
+                else "changelist"
+            )
+            report_url_name = (
+                f"{self.name}:business_securityreport_{report_url_action}"
+            )
+            recent_security_reports = [
+                {
+                    "record": report,
+                    "url": reverse(
+                        report_url_name,
+                        args=(report.pk,) if report_url_action == "change" else None,
+                    ),
+                }
+                for report in SecurityReport.objects.select_related("client")[:5]
+            ]
 
         chart_months = []
         cursor = date(parsed_start_date.year, parsed_start_date.month, 1)
@@ -912,6 +1031,9 @@ class CyberShieldAdminSite(AdminSite):
         profile_role = AdminAccountProfile.objects.filter(user=request.user).values_list(
             "role", flat=True
         ).first()
+        can_view_system_diagnostics = request.user.is_superuser or any(
+            can_view(model) for model in (AdminActivity, get_user_model(), Group)
+        )
         email_state = email_delivery_state()
         email_status = {
             "configured": "Configured · delivery not verified",
@@ -926,6 +1048,9 @@ class CyberShieldAdminSite(AdminSite):
 
         context = {
             "dashboard_stats": dashboard_stats,
+            "quick_actions": quick_actions,
+            "active_projects": active_projects,
+            "recent_security_reports": recent_security_reports,
             "dashboard_groups": dashboard_groups,
             "revenue_chart": chart,
             "revenue_has_data": any(
@@ -955,13 +1080,12 @@ class CyberShieldAdminSite(AdminSite):
             "can_view_projects": can_view(Project),
             "can_view_invoices": can_view(Invoice),
             "can_view_support_tickets": can_view(SupportTicket),
+            "can_view_security_reports": can_view(SecurityReport),
             "can_view_service_demand": can_view(Enquiry) and can_view(ServiceEntry),
             "can_view_employee_workload": can_view(Employee) and can_view(EmployeeTask),
             "can_view_activity": can_view(AdminActivity),
             "can_view_notifications": can_view(AdminNotification),
-            "can_view_database_overview": any(
-                can_view(model) for model in dashboard_models
-            ),
+            "can_view_database_overview": can_view_system_diagnostics,
             "dashboard_integration_status": {
                 "Google Search Console": "Not connected",
                 "Google Analytics": "Not connected",
@@ -997,7 +1121,7 @@ class CyberShieldAdminSite(AdminSite):
                     if os.environ.get("RENDER_EXTERNAL_HOSTNAME")
                     else "Local or other"
                 ),
-                "application_health": "Healthy",
+                "application_health": "Request completed",
             },
             "recent_enquiries": (
                 Enquiry.objects.select_related("assigned_to")[:6] if can_view(Enquiry) else []

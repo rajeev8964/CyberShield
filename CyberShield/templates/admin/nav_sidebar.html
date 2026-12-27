@@ -5,14 +5,14 @@
   <label class="cs-sr-only" for="nav-filter">{% translate 'Filter navigation items' %}</label>
   <input type="search" id="nav-filter" placeholder="{% translate 'Filter modules…' %}" aria-label="{% translate 'Filter navigation items' %}">
   {% for group in cs_navigation_groups %}
-  <section class="cs-sidebar-group" aria-label="{{ group.label }}">
-    <h2>{{ group.label }}</h2>
-    <table><tbody>
+  <details class="cs-sidebar-group" open>
+    <summary>{{ group.label }}</summary>
+    <ul>
       {% for link in group.links %}
-      <tr><th scope="row"><a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.label }}</a></th></tr>
+      <li><a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.label }}{% if link.count != None %}<span class="cs-sidebar-count">{{ link.count }}</span>{% endif %}</a></li>
       {% endfor %}
-    </tbody></table>
-  </section>
+    </ul>
+  </details>
   {% endfor %}
   {% if has_permission %}
   <form class="cs-sidebar-logout" method="post" action="{% url 'admin:logout' %}">

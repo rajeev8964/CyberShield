@@ -8,6 +8,11 @@
 <link rel="stylesheet" href="{% static 'admin/cybershield_admin.css' %}">
 {% endblock %}
 
+{% block extrahead %}
+{{ block.super }}
+<script src="{% static 'admin/cybershield_admin.js' %}" defer></script>
+{% endblock %}
+
 {% block branding %}
 <a class="cs-admin-brand" href="{% url 'admin:index' %}">
   <img src="/logo.svg" alt="Cyber Shield logo" width="38" height="38">
@@ -25,10 +30,14 @@
     <button type="submit" aria-label="Search admin records">Search</button>
   </form>
 
-  <time class="cs-date" datetime="{{ cs_admin_now|date:'c' }}">{{ cs_admin_now|date:"j M Y, H:i" }} IST</time>
+  <time class="cs-date" data-ist-clock datetime="{{ cs_admin_now|date:'c' }}">{{ cs_admin_now|date:"j M Y, H:i" }} IST</time>
+
+  <button class="cs-fullscreen-toggle" id="cs-fullscreen-toggle" type="button" aria-label="Enter fullscreen" title="Toggle fullscreen">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"></path></svg>
+  </button>
 
   {% if cs_notification_url %}
-  <a class="cs-notification-link" href="{{ cs_notification_url }}" aria-label="Notifications, {{ cs_unread_notification_count }} unread">
+  <a class="cs-notification-link{% if cs_unread_notification_count %} has-unread{% endif %}" href="{{ cs_notification_url }}" aria-label="Notifications, {{ cs_unread_notification_count }} unread">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
     <span class="cs-notification-count">{{ cs_unread_notification_count }}</span>
   </a>
