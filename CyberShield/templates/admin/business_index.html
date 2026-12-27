@@ -26,7 +26,22 @@
 .cs-integration{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--cs-border);padding:7px 0;font-size:13px}
 .cs-note{color:var(--cs-muted);font-size:12px}
 @media(max-width:850px){.cs-dashboard-columns{grid-template-columns:1fr}}
-@media(max-width:600px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-stat strong{font-size:18px}.cs-table th:nth-child(3),.cs-table td:nth-child(3){display:none}}
+@media(max-width:600px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-stat strong{font-size:18px}.cs-dashboard .cs-table{min-width:440px}}
+.cs-dashboard *{box-sizing:border-box}
+.cs-dashboard .cs-panel,.cs-dashboard .cs-stat{min-width:0;box-shadow:none;overflow-wrap:anywhere}
+.cs-dashboard .cs-panel{overflow-x:auto}
+.cs-dashboard .cs-stat strong{font-variant-numeric:tabular-nums}
+.cs-dashboard .cs-quicklinks a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes csOverviewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes csBarRise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+  .cs-dashboard .cs-stat,.cs-dashboard .cs-panel{animation:csOverviewIn .28s ease-out backwards}
+  .cs-dashboard .cs-stat:nth-child(even){animation-delay:45ms}
+  .cs-dashboard .cs-panel{animation-delay:90ms}
+  .cs-dashboard .cs-bar{transform-origin:bottom;animation:csBarRise .38s .12s ease-out backwards}
+  .cs-dashboard .cs-quicklinks a{transition:transform .16s ease,border-color .16s ease}
+  .cs-dashboard .cs-quicklinks a:hover{transform:translateY(-2px)}
+}
 </style>
 {% endblock %}
 
