@@ -19,7 +19,45 @@ ADMIN_ROLE = "Founder & CEO"
 class Command(BaseCommand):
     help = "Create or securely recover the authorized Cyber Shield staff account."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--grant-business-access", action="store_true",
+            help="Grant the existing founder view, add and change on five business models only.",
+        )
+
+    @transaction.atomic
+    def grant_business_access(self):
+        from django.contrib.auth.models import Permission
+
+        users = get_user_model()._default_manager.select_for_update().filter(
+            email__iexact=ADMIN_EMAIL
+        )
+        matches = list(users[:2])
+        if len(matches) != 1:
+            raise CommandError("Expected one existing founder account. No changes made.")
+        user = matches[0]
+        if not (
+            user.is_active and user.is_staff and not user.is_superuser
+            and user.get_username().casefold() == ADMIN_EMAIL.casefold()
+            and AdminAccountProfile.objects.filter(user=user, role=ADMIN_ROLE).exists()
+        ):
+            raise CommandError("Founder account checks failed. No changes made.")
+        grants = []
+        for model in ("client", "enquiry", "project", "employee", "serviceentry"):
+            for action in ("view", "add", "change"):
+                try:
+                    grants.append(Permission.objects.get(
+                        content_type__app_label="business", content_type__model=model,
+                        codename=f"{action}_{model}",
+                    ))
+                except Permission.DoesNotExist as exc:
+                    raise CommandError("Missing business permissions. Check migrations.") from exc
+        user.user_permissions.add(*grants)
+        self.stdout.write(self.style.SUCCESS("Founder business permissions applied."))
+
     def handle(self, *args, **options):
+        if options.get("grant_business_access"):
+            return self.grant_business_access()
         user_model = get_user_model()
         email_field = user_model.get_email_field_name()
         username_field = user_model.USERNAME_FIELD
