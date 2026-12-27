@@ -23,6 +23,8 @@ SITE_FILES = {
     "rajeev-rathour.png": "rajeev-rathour.png",
 }
 
+IMAGE_FILES = {"logo.svg", "shield.png", "rajeev-rathour.png"}
+
 
 def serve_site_file(request, filename):
     if filename not in SITE_FILES:
@@ -30,7 +32,15 @@ def serve_site_file(request, filename):
     file_path = Path(settings.BASE_DIR, SITE_FILES[filename])
     if not file_path.is_file():
         raise Http404
-    return FileResponse(file_path.open("rb"))
+
+    response = FileResponse(file_path.open("rb"))
+    if filename in IMAGE_FILES:
+        # Cache large, unchanged image assets so repeat visits do not download them again.
+        response["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
+    else:
+        # Serve a fresh page quickly from the browser cache while revalidating in the background.
+        response["Cache-Control"] = "public, max-age=60, stale-while-revalidate=86400"
+    return response
 
 
 urlpatterns = [
