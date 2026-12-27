@@ -3,6 +3,22 @@
 
 {% block extrastyle %}
 {{ block.super }}
+<style>
+/* Django dashboard.css caps #content at 600px after the theme loads. */
+body.dashboard #container {height:auto;min-height:100vh}
+body.dashboard #content-start {min-width:0}
+body.dashboard #content-start #content.colMS {width:100%;max-width:100%;margin:0;box-sizing:border-box}
+body.dashboard #cs-charts {scroll-margin-top:calc(var(--cs-header-height,68px) + 16px)}
+@media (min-width:768px) {
+  body.dashboard #nav-sidebar.cs-sidebar,body.dashboard #toggle-nav-sidebar {top:var(--cs-header-height,68px);height:calc(100vh - var(--cs-header-height,68px))}
+}
+@media (max-width:767px) {
+  body.dashboard #toggle-nav-sidebar {z-index:62}
+  body.dashboard #nav-sidebar.cs-sidebar {z-index:61;padding-top:64px}
+  body.dashboard #cs-charts {scroll-margin-top:180px}
+  body.dashboard .cs-chart-grid {grid-template-columns:minmax(0,1fr)}
+}
+</style>
 {% endblock %}
 
 {% block content_title %}{% endblock %}
@@ -78,7 +94,7 @@
     {% else %}
     <div class="cs-empty-state">
       <strong>No overview metrics are available to this account.</strong>
-      <p>Your dashboard follows existing Django model permissions.</p>
+      <p>Ask your administrator for access to clients, projects or staff records.</p>
     </div>
     {% endif %}
   </section>
