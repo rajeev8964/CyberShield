@@ -13,7 +13,7 @@ from admin_security.views import (
     AdminPasswordResetDoneView,
     AdminPasswordResetView,
 )
-from business.views import private_file_download
+from business.views import invoice_pdf_download, private_file_download
 
 SITE_FILES = {
     "index.html": "index.html",
@@ -74,6 +74,11 @@ urlpatterns = [
         "admin/private/<str:kind>/<int:pk>/download/",
         private_file_download,
         name="private-download",
+    ),
+    path(
+        "admin/invoice/<int:pk>/pdf/",
+        invoice_pdf_download,
+        name="invoice-pdf",
     ),
     path("api/", include("business.urls")),
     path("admin/", admin.site.urls),

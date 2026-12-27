@@ -81,12 +81,13 @@ class OwnerPermissionCommandTests(TestCase):
         response = client.get("/admin/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Total clients")
-        self.assertContains(response, "Workspace modules")
-        self.assertContains(response, "Project documents")
-        self.assertContains(response, "Testing authorization")
-        self.assertContains(response, "Vulnerability management")
+        self.assertContains(response, "Business overview")
+        self.assertContains(response, "Project assignments")
+        self.assertContains(response, "Security audit requests")
+        self.assertContains(response, "Security reports")
         self.assertContains(response, "Remediation tracking")
-        self.assertContains(response, "Financial reports")
+        self.assertContains(response, "Activity logs")
+        self.assertContains(response, "Settings")
         self.assertNotContains(response, "No business metrics are available")
 
     def test_owner_permission_command_refuses_identity_mismatch(self):
@@ -110,8 +111,9 @@ class OwnerPermissionCommandTests(TestCase):
 
         dashboard = client.get("/admin/")
         self.assertEqual(dashboard.status_code, 200)
-        self.assertContains(dashboard, "No business modules are assigned")
-        self.assertContains(dashboard, "Database diagnostics are not available")
+        self.assertContains(dashboard, "No overview metrics are available")
+        self.assertNotContains(dashboard, "System overview")
+        self.assertNotContains(dashboard, "Client requests")
         self.assertNotContains(dashboard, "Total clients")
         self.assertEqual(
             client.get(reverse("admin:business_client_changelist")).status_code,
@@ -170,8 +172,8 @@ class DashboardDateFilterTests(TestCase):
         self.assertEqual(response.context["revenue_chart"][0]["expense"], 40)
         self.assertEqual(len(response.context["project_completion_chart"]), 1)
         self.assertEqual(response.context["project_completion_chart"][0]["progress"], 60)
-        self.assertContains(response, "Client growth · selected date range")
-        self.assertContains(response, "No support tickets were created in this date range.")
+        self.assertContains(response, "Client growth")
+        self.assertContains(response, "No open tasks are assigned to staff.")
 
     def test_invalid_date_range_falls_back_and_explains_fallback(self):
         response = self.client.get(
@@ -243,8 +245,8 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(login.status_code, 302)
         dashboard = self.client.get("/admin/")
         self.assertEqual(dashboard.status_code, 200)
-        self.assertContains(dashboard, "Workspace modules")
-        self.assertContains(dashboard, "User accounts")
+        self.assertContains(dashboard, "Business overview")
+        self.assertContains(dashboard, "User roles")
         self.assertContains(dashboard, "User permissions")
         self.assertNotContains(dashboard, "recent-actions-module")
 

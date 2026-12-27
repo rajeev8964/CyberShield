@@ -1,20 +1,24 @@
 import hashlib
 import hmac
+import logging
 import os
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.admin import AdminSite
-from django.db import connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models import Avg, Count, DecimalField, F, Sum, Value
 from django.db.models.functions import Coalesce
-from django.shortcuts import render
-from django.urls import reverse
+from django.http import HttpResponseForbidden, HttpResponseRedirect, JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.urls import path, reverse
 from django.utils.dateparse import parse_date
 from django.utils import timezone
+
+from business.forms import ProjectCreateForm
 
 from .forms import AdminLoginForm
 from .models import AdminAccountProfile, AdminLoginThrottle
@@ -24,6 +28,7 @@ from .views import email_delivery_state
 MAX_FAILURES = 5
 WINDOW = timedelta(minutes=15)
 LOCKOUT = timedelta(minutes=15)
+logger = logging.getLogger(__name__)
 
 
 def _throttle_key(request):
@@ -39,6 +44,81 @@ class CyberShieldAdminSite(AdminSite):
     index_title = "Admin Dashboard"
     index_template = "admin/business_index.html"
     login_form = AdminLoginForm
+
+    def get_urls(self):
+        custom_urls = [
+            path(
+                "dashboard/enquiry/<int:pk>/<str:action>/",
+                self.admin_view(self._enquiry_action),
+                name="dashboard_enquiry_action",
+            ),
+        ]
+        return custom_urls + super().get_urls()
+
+    def _enquiry_action(self, request, pk, action):
+        from business.models import AdminActivity, Client, Enquiry
+
+        allowed_actions = {"accept", "reject", "convert", "create_project"}
+        if action not in allowed_actions:
+            return JsonResponse({"error": "Unknown client request action."}, status=400)
+
+        model_admin = self._registry.get(Enquiry)
+        if model_admin is None or not model_admin.has_change_permission(request):
+            return HttpResponseForbidden("You do not have permission to manage this request.")
+
+        enquiry = get_object_or_404(Enquiry, pk=pk)
+        if action == "create_project":
+            if request.method != "GET":
+                return JsonResponse({"error": "Use a GET request."}, status=405)
+            url = f"{reverse(f'{self.name}:index')}?{urlencode({'create_project': pk})}"
+            return HttpResponseRedirect(url)
+
+        if request.method != "POST":
+            return JsonResponse({"error": "Use a POST request."}, status=405)
+
+        try:
+            with transaction.atomic():
+                if action == "accept":
+                    enquiry.status = Enquiry.Status.ACCEPTED
+                    enquiry.save(update_fields=["status", "updated_at"])
+                elif action == "reject":
+                    enquiry.status = Enquiry.Status.REJECTED
+                    enquiry.save(update_fields=["status", "updated_at"])
+                elif action == "convert":
+                    client = Client.objects.filter(email__iexact=enquiry.email).first()
+                    if client is None:
+                        client = Client.objects.create(
+                            name=enquiry.full_name,
+                            company=enquiry.company,
+                            email=enquiry.email,
+                            phone=enquiry.phone,
+                            status=Client.Status.PROSPECT,
+                        )
+                    enquiry.client = client
+                    enquiry.status = Enquiry.Status.ACCEPTED
+                    enquiry.save(update_fields=["client", "status", "updated_at"])
+
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action=action,
+                    object_type=Enquiry._meta.label,
+                    object_id=str(enquiry.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+        except (DatabaseError, IntegrityError):
+            logger.exception("Could not update client request %s", pk)
+            return JsonResponse(
+                {"error": "Unable to update the client request. Please retry."},
+                status=500,
+            )
+
+        return JsonResponse(
+            {
+                "saved": True,
+                "action": action,
+                "status": enquiry.get_status_display(),
+            }
+        )
 
     def _record_activity(self, request, action):
         from business.models import AdminActivity
@@ -108,6 +188,7 @@ class CyberShieldAdminSite(AdminSite):
         from django.contrib.auth import get_user_model
         from django.contrib.auth.models import Group
         from business import models as business_models
+
         user_model = get_user_model()
 
         def model_link(model, label, query=None):
@@ -144,158 +225,130 @@ class CyberShieldAdminSite(AdminSite):
                 "active": False,
             }
 
-        groups = [
+        overview_links = [
             {
-                "label": "Overview",
-                "links": [
-                    {
-                        "label": "Dashboard Overview",
-                        "url": reverse(f"{self.name}:index"),
-                        "active": request.path == reverse(f"{self.name}:index"),
-                    }
-                ],
+                "label": "Dashboard",
+                "url": reverse(f"{self.name}:index"),
+                "active": request.path == reverse(f"{self.name}:index"),
             },
+            dashboard_anchor("Analytics", "cs-charts"),
+        ]
+        notification_link = model_link(
+            business_models.AdminNotification,
+            "Notifications",
+        )
+        if notification_link:
+            notification_link["count"] = business_models.AdminNotification.objects.filter(
+                read_at__isnull=True
+            ).count()
+            overview_links.append(notification_link)
+
+        groups = [
+            {"label": "Overview", "links": overview_links},
             group(
                 "Business management",
                 [
+                    (business_models.Enquiry, "Client requests"),
                     (business_models.Client, "Clients"),
-                    (business_models.Enquiry, "Customer enquiries"),
                     (business_models.Project, "Projects"),
-                    (business_models.ProjectDocument, "Project documents"),
-                    (business_models.Employee, "Employees"),
                     (business_models.EmployeeTask, "Tasks"),
                     (business_models.ServiceEntry, "Services"),
-                    (business_models.PricingEntry, "Pricing"),
+                    (business_models.MeetingRequest, "Meetings"),
                 ],
             ),
             group(
-                "Financial management",
+                "Team management",
                 [
-                    (business_models.Payment, "Payments"),
+                    (business_models.Employee, "Staff members"),
+                    (business_models.Attendance, "Attendance"),
+                    (business_models.Project, "Project assignments"),
+                    (business_models.InternshipApplication, "Internship applications"),
+                ],
+            ),
+            group(
+                "Finance",
+                [
+                    (business_models.Payment, "Revenue"),
                     (business_models.Invoice, "Invoices"),
+                    (business_models.Payment, "Payments"),
                     (business_models.Expense, "Expenses"),
                 ],
             ),
             group(
-                "Cybersecurity operations",
+                "Cyber security",
                 [
+                    (
+                        business_models.Enquiry,
+                        "Security audit requests",
+                    ),
                     (business_models.SecurityReport, "Security reports"),
-                    (business_models.Project, "VAPT projects"),
-                    (business_models.Enquiry, "Security audits"),
+                    (business_models.SecurityReport, "Remediation tracking"),
                 ],
             ),
             group(
-                "Customer relationship",
+                "Customer support",
                 [
                     (business_models.SupportTicket, "Support tickets"),
-                    (business_models.TicketReply, "Ticket replies"),
-                    (business_models.MeetingRequest, "Meetings"),
+                    (business_models.Enquiry, "Contact enquiries"),
                     (business_models.CallbackRequest, "Callback requests"),
-                ],
-            ),
-            group(
-                "Human resources",
-                [
-                    (business_models.InternshipApplication, "Internship applications"),
                 ],
             ),
             group(
                 "Website management",
                 [
-                    (business_models.BlogPost, "Blog posts"),
-                    (business_models.PortfolioEntry, "Portfolio"),
-                    (business_models.CaseStudy, "Case studies"),
-                    (business_models.FAQEntry, "FAQs"),
-                    (business_models.LegalPage, "Legal pages"),
+                    (business_models.CompanyProfile, "Website content"),
+                    (business_models.PricingEntry, "Pricing and packages"),
+                    (business_models.BlogPost, "Blog management"),
+                    (business_models.PortfolioEntry, "Portfolio management"),
                     (business_models.SEOEntry, "SEO management"),
-                    (business_models.CompanyProfile, "Company profile"),
                 ],
             ),
         ]
-        audit_link = model_link(
+
+        audit_request_link = model_link(
             business_models.Enquiry,
-            "Testing authorization",
+            "Security audit requests",
             {"request_type__exact": business_models.Enquiry.RequestType.SECURITY_AUDIT},
         )
-        cybersecurity_group = next(
-            (item for item in groups if item and item["label"] == "Cybersecurity operations"),
+        remediation_link = model_link(
+            business_models.SecurityReport,
+            "Remediation tracking",
+            {
+                "remediation_status__exact": (
+                    business_models.SecurityReport.RemediationStatus.IN_PROGRESS
+                )
+            },
+        )
+        cyber_group = next(
+            (item for item in groups if item and item["label"] == "Cyber security"),
             None,
         )
-        if audit_link and cybersecurity_group:
-            cybersecurity_group["links"].append(audit_link)
-
-        security_reports = model_link(
-            business_models.SecurityReport, "Vulnerability management",
-            {"remediation_status__exact": business_models.SecurityReport.RemediationStatus.OPEN},
-        )
-        remediation_tracking = model_link(
-            business_models.SecurityReport, "Remediation tracking",
-            {"remediation_status__exact": business_models.SecurityReport.RemediationStatus.IN_PROGRESS},
-        )
-        if security_reports and cybersecurity_group:
-            cybersecurity_group["links"].append(security_reports)
-        if remediation_tracking and cybersecurity_group:
-            cybersecurity_group["links"].append(remediation_tracking)
-
-        notification_link = model_link(business_models.AdminNotification, "Notifications")
-        if notification_link:
-            notification_link["count"] = business_models.AdminNotification.objects.filter(
-                read_at__isnull=True
-            ).count()
-            groups.append(
-                {"label": "Notifications", "links": [notification_link]}
-            )
-
-        finance_group = next(
-            (item for item in groups if item and item["label"] == "Financial management"),
-            None,
-        )
-        revenue_link = model_link(business_models.Payment, "Revenue")
-        if revenue_link and finance_group:
-            finance_group["links"].append(revenue_link)
+        if cyber_group and audit_request_link:
+            cyber_group["links"][0] = audit_request_link
+        if cyber_group and remediation_link:
+            cyber_group["links"][2] = remediation_link
 
         system_links = []
-        has_system_access = request.user.is_superuser or any(
-            (model_admin := self._registry.get(model)) is not None
-            and model_admin.has_view_permission(request)
-            for model in (business_models.AdminActivity, user_model, Group)
-        )
-        if has_system_access:
-            system_links.extend(
-                [
-                    dashboard_anchor("Database overview", "cs-database"),
-                    dashboard_anchor("Backup status", "cs-backup"),
-                ]
-            )
-        if any(
-            (model_admin := self._registry.get(model)) is not None
-            and model_admin.has_view_permission(request)
-            for model in (business_models.Payment, business_models.Expense)
-        ):
-            system_links.append(dashboard_anchor("Financial reports", "cs-financial"))
-        if any(
-            (model_admin := self._registry.get(model)) is not None
-            and model_admin.has_view_permission(request)
-            for model in (
-                business_models.Client,
-                business_models.Project,
-                business_models.Enquiry,
-                business_models.Invoice,
-                business_models.SupportTicket,
-                business_models.SecurityReport,
-            )
-        ):
-            system_links.append(dashboard_anchor("Analytics", "cs-charts"))
-        activity_link = model_link(business_models.AdminActivity, "Security logs")
+        activity_link = model_link(business_models.AdminActivity, "Activity logs")
         if activity_link:
             system_links.append(activity_link)
 
-        for model, label in ((user_model, "User accounts"), (Group, "User permissions")):
+        for model, label in ((user_model, "User roles"), (Group, "User permissions")):
             link = model_link(model, label)
             if link:
                 system_links.append(link)
+        if request.user.has_usable_password():
+            system_links.append(
+                {
+                    "label": "Settings",
+                    "url": reverse(f"{self.name}:password_change"),
+                    "active": request.path.startswith(
+                        reverse(f"{self.name}:password_change")
+                    ),
+                }
+            )
         if system_links:
-            groups.append({"label": "System administration", "links": system_links})
+            groups.append({"label": "System", "links": system_links})
 
         account_links = []
         user_model_admin = self._registry.get(user_model)
@@ -315,16 +368,6 @@ class CyberShieldAdminSite(AdminSite):
                     ),
                 }
             )
-        if request.user.has_usable_password():
-            account_links.append(
-                {
-                    "label": "Change password",
-                    "url": reverse(f"{self.name}:password_change"),
-                    "active": request.path.startswith(
-                        reverse(f"{self.name}:password_change")
-                    ),
-                }
-            )
         if account_links:
             groups.append({"label": "Account", "links": account_links})
         return [item for item in groups if item and item["links"]]
@@ -336,6 +379,8 @@ class CyberShieldAdminSite(AdminSite):
         context["cs_notification_url"] = ""
         context["cs_profile_url"] = ""
         context["cs_admin_role"] = "Administrator"
+        context["cs_notifications"] = []
+        context["cs_can_create_project"] = False
         if request.user.is_authenticated:
             from business.models import AdminNotification
 
@@ -345,12 +390,22 @@ class CyberShieldAdminSite(AdminSite):
                 context["cs_unread_notification_count"] = AdminNotification.objects.filter(
                     read_at__isnull=True
                 ).count()
+                context["cs_notifications"] = list(
+                    AdminNotification.objects.filter(read_at__isnull=True)
+                    .select_related("enquiry")[:5]
+                )
                 context["cs_notification_url"] = reverse(
                     f"{self.name}:business_adminnotification_changelist"
                 )
             profile = AdminAccountProfile.objects.filter(user=request.user).first()
             if profile:
                 context["cs_admin_role"] = profile.role
+
+            from business.models import Project
+
+            project_admin = self._registry.get(Project)
+            if project_admin:
+                context["cs_can_create_project"] = project_admin.has_add_permission(request)
 
             from django.contrib.auth import get_user_model
 
@@ -519,7 +574,12 @@ class CyberShieldAdminSite(AdminSite):
                 Enquiry,
             )
         if can_view(Project):
-            active_projects = Project.objects.filter(status=Project.Status.ACTIVE).count()
+            active_projects = Project.objects.filter(
+                status__in=[
+                    Project.Status.ACTIVE,
+                    Project.Status.IN_PROGRESS,
+                ]
+            ).count()
             project_progress = Project.objects.aggregate(progress=Avg("progress"))["progress"] or 0
             add_stat(
                 "Active projects",
@@ -662,6 +722,31 @@ class CyberShieldAdminSite(AdminSite):
                 "Revenue less recorded expenses",
             )
 
+        overview_label_map = {
+            "Total clients": "Total clients",
+            "New enquiries": "New client requests",
+            "Active projects": "Active projects",
+            "Completed projects": "Completed projects",
+            "Total employees": "Total staff",
+            "Monthly revenue": "Monthly revenue",
+            "Pending payments": "Pending payments",
+            "Open support tickets": "Open support tickets",
+            "Pending security audits": "Security audit requests",
+        }
+        dashboard_overview_stats = []
+        for source_label in overview_label_map:
+            stat = next(
+                (item for item in dashboard_stats if item["label"] == source_label),
+                None,
+            )
+            if stat:
+                dashboard_overview_stats.append(
+                    {
+                        **stat,
+                        "label": overview_label_map[source_label],
+                    }
+                )
+
         quick_actions = []
         for model, label in (
             (Client, "Add client"),
@@ -702,6 +787,12 @@ class CyberShieldAdminSite(AdminSite):
                 )
 
         active_projects = []
+        project_kanban = {
+            "pending": [],
+            "in_progress": [],
+            "under_review": [],
+            "completed": [],
+        }
         project_admin = self._registry.get(Project)
         if project_admin and project_admin.has_view_permission(request):
             project_url_action = (
@@ -712,18 +803,59 @@ class CyberShieldAdminSite(AdminSite):
             project_url_name = (
                 f"{self.name}:business_project_{project_url_action}"
             )
-            active_projects = [
-                {
+
+            def project_item(project):
+                return {
                     "record": project,
                     "url": reverse(
                         project_url_name,
                         args=(project.pk,) if project_url_action == "change" else None,
                     ),
                 }
-                for project in Project.objects.filter(status=Project.Status.ACTIVE)
+
+            active_projects = [
+                project_item(project)
+                for project in Project.objects.filter(
+                    status__in=[
+                        Project.Status.ACTIVE,
+                        Project.Status.IN_PROGRESS,
+                    ]
+                )
                 .prefetch_related("employees")
                 .order_by("deadline", "name")[:6]
             ]
+            project_kanban = {
+                "pending": [
+                    project_item(project)
+                    for project in Project.objects.filter(
+                        status__in=[
+                            Project.Status.PLANNED,
+                            Project.Status.PENDING,
+                        ]
+                    ).select_related("client").order_by("deadline", "name")[:8]
+                ],
+                "in_progress": [
+                    project_item(project)
+                    for project in Project.objects.filter(
+                        status__in=[
+                            Project.Status.ACTIVE,
+                            Project.Status.IN_PROGRESS,
+                        ]
+                    ).select_related("client").order_by("deadline", "name")[:8]
+                ],
+                "under_review": [
+                    project_item(project)
+                    for project in Project.objects.filter(
+                        status=Project.Status.UNDER_REVIEW
+                    ).select_related("client").order_by("deadline", "name")[:8]
+                ],
+                "completed": [
+                    project_item(project)
+                    for project in Project.objects.filter(
+                        status=Project.Status.COMPLETED
+                    ).select_related("client").order_by("-updated_at", "name")[:8]
+                ],
+            }
 
         recent_security_reports = []
         security_admin = self._registry.get(SecurityReport)
@@ -746,6 +878,73 @@ class CyberShieldAdminSite(AdminSite):
                 }
                 for report in SecurityReport.objects.select_related("client")[:5]
             ]
+
+        project_create_form = ProjectCreateForm(
+            client_queryset=(
+                Client.objects.all() if can_view(Client) else Client.objects.none()
+            ),
+            employee_queryset=(
+                Employee.objects.filter(status=Employee.Status.ACTIVE)
+                if can_view(Employee)
+                else Employee.objects.none()
+            ),
+        )
+        project_create_enquiry = None
+        project_modal_open = request.GET.get("open_project") == "1"
+        create_project_id = request.GET.get("create_project", "").strip()
+        if create_project_id.isdigit() and can_view(Enquiry):
+            project_create_enquiry = Enquiry.objects.filter(pk=int(create_project_id)).first()
+            if project_create_enquiry:
+                project_modal_open = True
+                service_category = Project.ServiceCategory.WEBSITE_DEVELOPMENT
+                service_category_name = (
+                    ServiceEntry.objects.filter(
+                        name__iexact=project_create_enquiry.service
+                    )
+                    .values_list("category", flat=True)
+                    .first()
+                )
+                if service_category_name:
+                    category = service_category_name.casefold()
+                    if "cyber" in category:
+                        service_category = Project.ServiceCategory.CYBER_SECURITY
+                    elif "website development" in category:
+                        service_category = Project.ServiceCategory.WEBSITE_DEVELOPMENT
+                    elif "design" in category:
+                        service_category = Project.ServiceCategory.UI_UX
+                    elif "hosting" in category:
+                        service_category = Project.ServiceCategory.HOSTING
+                    elif "marketing" in category:
+                        service_category = Project.ServiceCategory.DIGITAL_MARKETING
+
+                project_create_form.initial.update(
+                    {
+                        "name": project_create_enquiry.subject,
+                        "client": project_create_enquiry.client_id,
+                        "service_category": service_category,
+                        "requirements": project_create_enquiry.message,
+                        "start_date": timezone.localdate(),
+                        "deadline": (
+                            project_create_enquiry.preferred_time.date()
+                            if project_create_enquiry.preferred_time
+                            else None
+                        ),
+                        "payment_status": Project.PaymentStatus.UNPAID,
+                        "priority": project_create_enquiry.priority,
+                        "status": Project.Status.PENDING,
+                        "enquiry_id": project_create_enquiry.pk,
+                    }
+                )
+                if project_create_enquiry.budget:
+                    try:
+                        project_create_form.initial["budget"] = Decimal(
+                            project_create_enquiry.budget
+                        )
+                    except InvalidOperation:
+                        logger.warning(
+                            "Client request %s contains a non-decimal budget",
+                            project_create_enquiry.pk,
+                        )
 
         chart_months = []
         cursor = date(parsed_start_date.year, parsed_start_date.month, 1)
@@ -1048,8 +1247,17 @@ class CyberShieldAdminSite(AdminSite):
 
         context = {
             "dashboard_stats": dashboard_stats,
+            "dashboard_overview_stats": dashboard_overview_stats,
+            "can_add_project": bool(
+                self._registry.get(Project)
+                and self._registry.get(Project).has_add_permission(request)
+            ),
+            "project_create_form": project_create_form,
+            "project_create_enquiry": project_create_enquiry,
+            "project_modal_open": project_modal_open,
             "quick_actions": quick_actions,
             "active_projects": active_projects,
+            "project_kanban": project_kanban,
             "recent_security_reports": recent_security_reports,
             "dashboard_groups": dashboard_groups,
             "revenue_chart": chart,
@@ -1097,6 +1305,7 @@ class CyberShieldAdminSite(AdminSite):
                 "Payment processing": "Manual records only",
                 "Live chat": "Not connected",
             },
+            "dashboard_security_monitoring_status": "Not implemented",
             "dashboard_email_status": email_status,
             "dashboard_refresh_date": now,
             "dashboard_role": profile_role or ("Superuser" if request.user.is_superuser else "Administrator"),

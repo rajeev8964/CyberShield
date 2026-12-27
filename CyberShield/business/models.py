@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -22,6 +23,10 @@ def private_pdf_path(instance, filename):
     return f"{timezone.now():%Y/%m}/{uuid.uuid4().hex}.pdf"
 
 
+def profile_picture_path(instance, filename):
+    return f"profiles/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.upload"
+
+
 def validate_private_pdf(upload):
     max_bytes = 25 * 1024 * 1024
     if upload.size > max_bytes:
@@ -31,6 +36,24 @@ def validate_private_pdf(upload):
     upload.seek(position)
     if header != b"%PDF-":
         raise ValidationError("Upload a valid PDF document.")
+
+
+def validate_profile_image(upload):
+    max_bytes = 5 * 1024 * 1024
+    if upload.size > max_bytes:
+        raise ValidationError("Profile images must be 5 MB or smaller.")
+    position = upload.tell()
+    header = upload.read(12)
+    upload.seek(position)
+    image_headers = (
+        b"\xff\xd8\xff",
+        b"\x89PNG\r\n\x1a\n",
+        b"GIF87a",
+        b"GIF89a",
+        b"RIFF",
+    )
+    if not header.startswith(image_headers):
+        raise ValidationError("Upload a valid PNG, JPEG, GIF, or WebP image.")
 
 
 class Employee(models.Model):
@@ -54,11 +77,20 @@ class Employee(models.Model):
         on_delete=models.SET_NULL,
         related_name="employee_record",
     )
+    employee_id = models.CharField(max_length=30, unique=True, null=True, blank=True)
     name = models.CharField(max_length=160)
     email = models.EmailField(unique=True)
     phone = models.CharField(max_length=32, blank=True)
+    department = models.CharField(max_length=100, blank=True)
+    designation = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    profile_picture = models.FileField(
+        storage=private_storage,
+        upload_to=profile_picture_path,
+        validators=[validate_profile_image],
+        blank=True,
+    )
     confidential_notes = models.TextField(blank=True)
     joined_at = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -107,11 +139,19 @@ class Enquiry(models.Model):
 
     class Status(models.TextChoices):
         NEW = "new", "New"
+        ACCEPTED = "accepted", "Accepted"
+        REJECTED = "rejected", "Rejected"
         ASSIGNED = "assigned", "Assigned"
         IN_PROGRESS = "in_progress", "In progress"
         WAITING = "waiting", "Waiting for customer"
         CLOSED = "closed", "Closed"
         ARCHIVED = "archived", "Archived"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
 
     reference = models.CharField(max_length=16, unique=True, editable=False)
     idempotency_key = models.UUIDField(unique=True, null=True, blank=True)
@@ -130,6 +170,11 @@ class Enquiry(models.Model):
     authorized = models.BooleanField(default=False)
     privacy_consent = models.BooleanField(default=False)
     preferred_time = models.DateTimeField(null=True, blank=True)
+    priority = models.CharField(
+        max_length=12,
+        choices=Priority.choices,
+        default=Priority.NORMAL,
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
     client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)
     assigned_to = models.ForeignKey(
@@ -200,13 +245,56 @@ class Project(models.Model):
         PLANNED = "planned", "Planned"
         PENDING = "pending", "Pending"
         ACTIVE = "active", "Active"
+        IN_PROGRESS = "in_progress", "In progress"
+        UNDER_REVIEW = "under_review", "Under review"
         ON_HOLD = "on_hold", "On hold"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
 
+    class ServiceCategory(models.TextChoices):
+        CYBER_SECURITY = "cyber_security", "Cyber security"
+        WEBSITE_DEVELOPMENT = "website_development", "Website development"
+        UI_UX = "ui_ux", "UI/UX design"
+        HOSTING = "hosting", "Hosting and maintenance"
+        DIGITAL_MARKETING = "digital_marketing", "Digital marketing"
+
+    class PaymentStatus(models.TextChoices):
+        UNPAID = "unpaid", "Unpaid"
+        PARTIAL = "partial", "Partially paid"
+        PAID = "paid", "Paid"
+        REFUNDED = "refunded", "Refunded"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
+
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="projects")
     name = models.CharField(max_length=180)
     requirements = models.TextField(blank=True)
+    service_category = models.CharField(
+        max_length=24,
+        choices=ServiceCategory.choices,
+        default=ServiceCategory.WEBSITE_DEVELOPMENT,
+    )
+    budget = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    payment_status = models.CharField(
+        max_length=12,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.UNPAID,
+    )
+    priority = models.CharField(
+        max_length=12,
+        choices=Priority.choices,
+        default=Priority.NORMAL,
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PLANNED)
     progress = models.PositiveSmallIntegerField(
         default=0, validators=[MinValueValidator(0), MaxValueValidator(100)]
@@ -249,6 +337,43 @@ class EmployeeTask(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Attendance(models.Model):
+    class Status(models.TextChoices):
+        PRESENT = "present", "Present"
+        ABSENT = "absent", "Absent"
+        ON_LEAVE = "on_leave", "On leave"
+        HOLIDAY = "holiday", "Holiday"
+
+    employee = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="attendance_records",
+    )
+    date = models.DateField()
+    check_in = models.TimeField(null=True, blank=True)
+    check_out = models.TimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.PRESENT,
+    )
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "employee__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("employee", "date"),
+                name="business_attendance_employee_date_unique",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.employee.name} · {self.date} · {self.get_status_display()}"
 
 
 class ProjectDocument(models.Model):

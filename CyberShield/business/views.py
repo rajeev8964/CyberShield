@@ -10,19 +10,24 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.mail import send_mail
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .forms import ContactEnquiryForm
+from .forms import ContactEnquiryForm, ProjectCreateForm
 from .models import (
+    AdminActivity,
     CallbackRequest,
     AdminNotification,
+    Client,
     Enquiry,
+    Invoice,
     InternshipApplication,
     MeetingRequest,
+    Project,
+    ProjectDocument,
     ProjectDocument,
     PublicSubmissionThrottle,
     SecurityReport,
@@ -253,6 +258,239 @@ def private_file_download(request, kind, pk):
         as_attachment=True,
         filename=file_field.name.rsplit("/", 1)[-1],
         content_type="application/pdf",
+    )
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@require_POST
+def admin_project_create(request):
+    if not request.user.has_perm("business.add_project"):
+        return JsonResponse({"error": "You do not have permission to create projects."}, status=403)
+
+    form = ProjectCreateForm(request.POST, request.FILES)
+    if not form.is_valid():
+        return JsonResponse({"errors": form.errors.get_json_data()}, status=400)
+
+    enquiry = None
+    enquiry_id = form.cleaned_data.get("enquiry_id")
+    if enquiry_id:
+        if not (
+            request.user.has_perm("business.view_enquiry")
+            or request.user.has_perm("business.change_enquiry")
+        ):
+            return JsonResponse(
+                {"error": "You do not have permission to use this client request."},
+                status=403,
+            )
+        enquiry = Enquiry.objects.filter(pk=enquiry_id).first()
+        if enquiry is None:
+            return JsonResponse({"error": "The client request was not found."}, status=404)
+
+    client = form.cleaned_data.get("client")
+    employee = form.cleaned_data.get("assigned_employee")
+    if client and not (
+        request.user.has_perm("business.view_client")
+        or request.user.has_perm("business.change_client")
+    ):
+        return JsonResponse(
+            {"error": "You do not have permission to use this client."},
+            status=403,
+        )
+    if employee and not (
+        request.user.has_perm("business.view_employee")
+        or request.user.has_perm("business.change_employee")
+    ):
+        return JsonResponse(
+            {"error": "You do not have permission to assign this employee."},
+            status=403,
+        )
+
+    attachments = request.FILES.getlist("attachments")
+    if attachments and not request.user.has_perm("business.add_projectdocument"):
+        return JsonResponse(
+            {"error": "You do not have permission to upload project attachments."},
+            status=403,
+        )
+
+    try:
+        with transaction.atomic():
+            if enquiry and client is None:
+                client = Client.objects.filter(email__iexact=enquiry.email).first()
+                if client is None:
+                    if not request.user.has_perm("business.add_client"):
+                        return JsonResponse(
+                            {"error": "You do not have permission to create a client."},
+                            status=403,
+                        )
+                    client = Client.objects.create(
+                        name=enquiry.full_name,
+                        company=enquiry.company,
+                        email=enquiry.email,
+                        phone=enquiry.phone,
+                        status=Client.Status.PROSPECT,
+                    )
+                elif not (
+                    request.user.has_perm("business.view_client")
+                    or request.user.has_perm("business.change_client")
+                ):
+                    return JsonResponse(
+                        {"error": "You do not have permission to use this client."},
+                        status=403,
+                    )
+
+            if client is None:
+                return JsonResponse(
+                    {"error": "A client is required to create a project."},
+                    status=400,
+                )
+
+            project_name = form.cleaned_data["name"].strip()
+            if Project.objects.filter(
+                client=client,
+                name__iexact=project_name,
+            ).exists():
+                return JsonResponse(
+                    {"error": "A project with this name already exists for the client."},
+                    status=409,
+                )
+
+            project = form.save(commit=False)
+            project.client = client
+            project.save()
+            if employee:
+                project.employees.add(employee)
+
+            if enquiry:
+                enquiry.client = client
+                enquiry.status = Enquiry.Status.ACCEPTED
+                enquiry.save(update_fields=["client", "status", "updated_at"])
+
+            for upload in attachments:
+                validate_private_pdf(upload)
+                ProjectDocument.objects.create(
+                    project=project,
+                    title=upload.name,
+                    file=upload,
+                    uploaded_by=request.user,
+                )
+
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="create",
+                object_type=Project._meta.label,
+                object_id=str(project.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+    except ValidationError as exc:
+        return JsonResponse({"errors": {"attachments": [str(exc)]}}, status=400)
+    except (DatabaseError, IntegrityError):
+        logger.exception("Could not create project from dashboard")
+        return JsonResponse({"error": "Unable to create the project. Please retry."}, status=500)
+
+    return JsonResponse(
+        {
+            "saved": True,
+            "project": {
+                "id": project.pk,
+                "name": project.name,
+                "client": client.name,
+            },
+        },
+        status=201,
+    )
+
+
+def _pdf_escape(value):
+    return str(value).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _build_invoice_pdf(invoice):
+    amount_paid = invoice.amount_paid
+    balance_due = invoice.balance_due
+    lines = [
+        f"CYBER SHIELD - INVOICE {invoice.number}",
+        f"Client: {invoice.client}",
+        f"Project: {invoice.project or 'Not assigned'}",
+        f"Status: {invoice.get_status_display()}",
+        f"Issued: {invoice.issued_at or 'Not recorded'}",
+        f"Due: {invoice.due_at or 'Not recorded'}",
+        "",
+        f"Total amount: INR {invoice.total_amount:.2f}",
+        f"Amount paid: INR {amount_paid:.2f}",
+        f"Balance due: INR {balance_due:.2f}",
+        "",
+        "Payment history:",
+    ]
+    payments = list(invoice.payments.all())
+    if payments:
+        lines.extend(
+            f"{payment.received_at}: INR {payment.amount:.2f} - {payment.reference or payment.method or 'Recorded payment'}"
+            for payment in payments
+        )
+    else:
+        lines.append("No payments recorded.")
+
+    stream_lines = ["BT", "/F1 12 Tf", "50 740 Td", "14 TL"]
+    stream_lines.extend(f"({_pdf_escape(line)}) Tj T*" for line in lines)
+    stream_lines.append("ET")
+    stream = "\n".join(stream_lines).encode("ascii", errors="replace")
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n"
+        + stream + b"\nendstream",
+    ]
+
+    pdf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{number} 0 obj\n".encode("ascii"))
+        pdf.extend(obj)
+        pdf.extend(b"\nendobj\n")
+
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_offset}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return bytes(pdf)
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@require_GET
+def invoice_pdf_download(request, pk):
+    if not request.user.has_perm("business.view_invoice"):
+        raise Http404
+    invoice = (
+        Invoice.objects.select_related("client", "project")
+        .prefetch_related("payments")
+        .filter(pk=pk)
+        .first()
+    )
+    if invoice is None:
+        raise Http404
+    response = HttpResponse(
+        _build_invoice_pdf(invoice),
+        content_type="application/pdf",
+    )
+    response["Content-Disposition"] = (
+        f'attachment; filename="invoice-{invoice.number}.pdf"'
     )
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"

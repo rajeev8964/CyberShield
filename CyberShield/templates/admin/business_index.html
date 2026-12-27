@@ -3,102 +3,6 @@
 
 {% block extrastyle %}
 {{ block.super }}
-<style>
-.cs-dashboard{--cs-border:var(--hairline-color,#d7e2f0);--cs-card:var(--body-bg,#fff);--cs-soft:var(--darkened-bg,#f5f8fc);--cs-text:var(--body-fg,#102847);--cs-muted:var(--body-quiet-color,#63758b);--cs-blue:#1558d6;--cs-cyan:#04a5df;color:var(--cs-text);margin:0 0 28px}
-.cs-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.cs-dashboard *{box-sizing:border-box}
-.cs-dashboard h1,.cs-dashboard h2,.cs-dashboard h3,.cs-dashboard p{margin-top:0}
-.cs-dashboard h1{font-size:clamp(25px,3vw,34px);line-height:1.15;margin-bottom:8px;letter-spacing:-.7px}
-.cs-dashboard h2{font-size:18px;margin-bottom:14px}
-.cs-dashboard h3{font-size:15px;margin-bottom:12px}
-.cs-muted{color:var(--cs-muted);font-size:13px}
-.cs-note{color:var(--cs-muted);font-size:13px;margin:0}
-.cs-top{display:flex;justify-content:space-between;align-items:center;gap:22px;padding:20px;margin:0 0 18px;border:1px solid var(--cs-border);border-radius:16px;background:linear-gradient(120deg,var(--cs-card),var(--cs-soft));box-shadow:0 10px 28px rgba(23,66,119,.07)}
-.cs-brand{display:flex;align-items:center;gap:14px;min-width:0}
-.cs-brand img{width:48px;height:48px;object-fit:contain}
-.cs-kicker{display:block;color:var(--cs-blue);font-size:11px;font-weight:800;letter-spacing:1.3px;margin-bottom:5px}
-.cs-top p{margin-bottom:0}
-.cs-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px}
-.cs-button,.cs-search button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;border:1px solid var(--cs-border);border-radius:9px;padding:8px 12px;background:var(--cs-card);color:var(--cs-text);font-weight:700;text-decoration:none;cursor:pointer}
-.cs-button-primary,.cs-search button{border-color:transparent;background:linear-gradient(110deg,var(--cs-blue),#087fd7);color:#fff}
-.cs-button:hover,.cs-search button:hover{filter:brightness(.96);box-shadow:0 5px 14px rgba(21,88,214,.16)}
-.cs-search{display:flex;gap:6px;max-width:100%}
-.cs-search input{min-width:180px;width:min(28vw,250px);height:38px;border:1px solid var(--cs-border);border-radius:9px;padding:8px 10px;background:var(--cs-card);color:var(--cs-text)}
-.cs-search input:focus,.cs-search button:focus-visible,.cs-button:focus-visible,.cs-module a:focus-visible{outline:2px solid var(--cs-cyan);outline-offset:2px}
-.cs-search-results,.cs-panel,.cs-stat,.cs-module{background:var(--cs-card);border:1px solid var(--cs-border);border-radius:13px;box-shadow:0 7px 22px rgba(24,62,107,.055)}
-.cs-search-results{padding:14px 16px;margin-bottom:16px}
-.cs-search-results ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
-.cs-search-results a{display:block;padding:7px 10px;border-radius:8px;background:var(--cs-soft);text-decoration:none}
-.cs-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:0 0 18px}
-.cs-stat{display:block;position:relative;overflow:hidden;padding:15px;text-decoration:none;color:inherit;transition:transform .18s ease,box-shadow .18s ease}
-.cs-stat:before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(var(--cs-blue),var(--cs-cyan))}
-.cs-stat:hover{transform:translateY(-2px);box-shadow:0 11px 26px rgba(24,62,107,.11)}
-.cs-stat span,.cs-stat strong,.cs-stat small{display:block;margin-left:4px}
-.cs-stat span{font-size:12px;color:var(--cs-muted);font-weight:700}
-.cs-stat strong{font-size:22px;line-height:1.25;margin-top:8px;overflow-wrap:anywhere}
-.cs-stat small{font-size:11px;color:var(--cs-muted);margin-top:6px}
-.cs-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(270px,.65fr);gap:14px;margin-bottom:14px}
-.cs-panel{padding:17px;min-width:0}
-.cs-workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
-.cs-module{padding:13px;box-shadow:none;background:var(--cs-soft)}
-.cs-module h3{margin-bottom:9px}
-.cs-module ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
-.cs-module a{font-size:12px;text-decoration:none;overflow-wrap:anywhere}
-.cs-module a:hover,.cs-table a:hover,.cs-search-results a:hover{text-decoration:underline;color:var(--cs-blue)}
-.cs-bars{height:170px;display:grid;grid-auto-columns:42px;grid-auto-flow:column;align-items:stretch;gap:8px;margin:14px 0 4px;padding:8px 0;border-bottom:1px solid var(--cs-border);overflow-x:auto}
-.cs-bar-item{display:flex;height:100%;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;min-width:0}
-.cs-duo{flex:1;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:4px}
-.cs-bar{width:min(24px,42%);min-height:2px;border-radius:5px 5px 0 0}
-.cs-revenue{background:linear-gradient(180deg,#11a9e7,#1558d6)}
-.cs-expense{background:linear-gradient(180deg,#ffbd62,#ec7953)}
-.cs-bar-item span{font-size:10px;color:var(--cs-muted);text-align:center;line-height:1.2}
-.cs-legend{display:flex;gap:15px;flex-wrap:wrap;font-size:11px;color:var(--cs-muted)}
-.cs-legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#1558d6}
-.cs-legend .cs-legend-expense:before{background:#ec7953}
-.cs-breakdown{display:grid;gap:9px}
-.cs-breakdown-row{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px}
-.cs-breakdown-row strong{white-space:nowrap}
-.cs-date-filters{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--cs-border);border-radius:12px;background:var(--cs-card)}
-.cs-date-filters label{display:grid;gap:4px;color:var(--cs-muted);font-size:11px;font-weight:700}
-.cs-date-filters input{min-height:36px;border:1px solid var(--cs-border);border-radius:8px;padding:6px 9px;background:var(--cs-card);color:var(--cs-text)}
-.cs-date-filters button,.cs-date-filters a{display:inline-flex;min-height:36px;align-items:center;justify-content:center;border:1px solid var(--cs-border);border-radius:8px;padding:6px 11px;background:var(--cs-soft);color:var(--cs-text);font-weight:700;text-decoration:none;cursor:pointer}
-.cs-date-filters button{background:var(--cs-blue);color:#fff;border-color:var(--cs-blue)}
-.cs-chart-list{display:grid;gap:10px}
-.cs-chart-row{display:grid;grid-template-columns:minmax(90px,130px) minmax(60px,1fr) 42px;align-items:center;gap:10px;font-size:12px}
-.cs-chart-label{overflow-wrap:anywhere}
-.cs-chart-track{height:9px;overflow:hidden;border-radius:20px;background:var(--cs-soft)}
-.cs-chart-fill{display:block;height:100%;min-width:0;border-radius:inherit;background:linear-gradient(90deg,var(--cs-blue),var(--cs-cyan))}
-.cs-chart-row strong{text-align:right}
-.cs-growth-bars{height:150px;display:grid;grid-auto-columns:42px;grid-auto-flow:column;align-items:end;gap:8px;margin:12px 0 4px;border-bottom:1px solid var(--cs-border);overflow-x:auto}
-.cs-growth-item{height:100%;display:flex;min-width:0;flex-direction:column;justify-content:end;align-items:center;gap:6px}
-.cs-growth-count{font-size:10px;color:var(--cs-muted)}
-.cs-growth-fill{width:min(30px,65%);min-height:2px;border-radius:5px 5px 0 0;background:linear-gradient(180deg,var(--cs-cyan),var(--cs-blue))}
-.cs-growth-label{font-size:10px;color:var(--cs-muted);text-align:center}
-.cs-conversion{height:12px;margin:12px 0;border-radius:20px;background:var(--cs-soft);overflow:hidden}
-.cs-conversion span{display:block;height:100%;background:linear-gradient(90deg,var(--cs-blue),var(--cs-cyan))}
-.cs-table-wrap{overflow-x:auto}
-.cs-table{width:100%;border-collapse:collapse}
-.cs-table th,.cs-table td{padding:9px 7px;text-align:left;border-bottom:1px solid var(--cs-border);font-size:12px;vertical-align:top}
-.cs-table th{color:var(--cs-muted);font-weight:700}
-.cs-table a{font-weight:700}
-.cs-status{display:inline-block;padding:4px 8px;border-radius:20px;background:rgba(21,88,214,.1);font-size:11px}
-.cs-integrations{display:grid;gap:8px}
-.cs-integration{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--cs-border);padding:7px 0;font-size:12px}
-.cs-integration strong{font-size:11px;text-align:right}
-.cs-db{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.cs-db div{padding:10px;border-radius:9px;background:var(--cs-soft)}
-.cs-db span,.cs-db strong{display:block}
-.cs-db span{font-size:11px;color:var(--cs-muted)}
-.cs-db strong{font-size:13px;margin-top:4px;overflow-wrap:anywhere}
-.cs-founder{display:flex;align-items:center;gap:12px}
-.cs-founder img{width:50px;height:50px;object-fit:cover;border-radius:12px}
-.cs-founder strong,.cs-founder span{display:block}
-.cs-notice{padding:12px 14px;border:1px solid var(--cs-border);border-radius:10px;background:var(--cs-soft);font-size:13px}
-.cs-notice p:last-child{margin-bottom:0}
-@media(max-width:900px){.cs-layout{grid-template-columns:1fr}.cs-top{align-items:flex-start;flex-direction:column}.cs-actions{justify-content:flex-start}}
-@media(max-width:580px){.cs-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cs-stat{padding:12px}.cs-stat strong{font-size:18px}.cs-top{padding:15px}.cs-bars{gap:3px}.cs-growth-bars{gap:3px}.cs-module ul{grid-template-columns:1fr}.cs-db{grid-template-columns:1fr 1fr}.cs-table th,.cs-table td{padding:7px 5px}.cs-chart-row{grid-template-columns:minmax(75px,95px) minmax(45px,1fr) 32px;gap:7px}.cs-date-filters label{flex:1}.cs-date-filters input{width:100%}}
-@media(prefers-reduced-motion:reduce){.cs-dashboard *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.cs-stat:hover{transform:none}}
-</style>
 {% endblock %}
 
 {% block content_title %}{% endblock %}
@@ -108,400 +12,375 @@
 {% block sidebar %}{% endblock %}
 
 {% block content %}
-<section class="cs-dashboard" aria-label="Cyber Shield administration dashboard">
+<section class="cs-dashboard" aria-label="Cyber Shield business management dashboard" data-cs-project-modal-open="{{ project_modal_open|yesno:'true,false' }}">
   {% firstof request.user.get_short_name request.user.username as admin_name %}
-  <header class="cs-top cs-welcome">
-    <div class="cs-welcome-copy">
-      <span class="cs-kicker">CYBER SHIELD · OPERATIONS</span>
-      <h1>Welcome, {{ admin_name }}</h1>
-      <p class="cs-note">{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST · Company overview</p>
-    </div>
-    <img class="cs-welcome-art" src="/shield.png" alt="" width="102" height="102">
-  </header>
 
-  <form class="cs-date-filters" method="get" action="{% url 'admin:index' %}" aria-label="Filter dashboard charts by date">
-    {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
-    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
-    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
-    <button type="submit">Apply date range</button>
-    <a href="{% url 'admin:index' %}">Reset</a>
-  </form>
-  {% if dashboard_date_error %}<p class="cs-notice" role="status">{{ dashboard_date_error }}</p>{% endif %}
+  <header class="cs-welcome">
+    <div>
+      <span class="cs-eyebrow">CYBER SHIELD · COMPANY OVERVIEW</span>
+      <h1>Welcome back, {{ admin_name }}</h1>
+      <p>{{ dashboard_role }} · {{ dashboard_refresh_date|date:"l, j F Y · H:i" }} IST</p>
+    </div>
+    {% if can_add_project %}
+    <button class="cs-primary-button" type="button" data-cs-open-project>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      Create new project
+    </button>
+    {% endif %}
+  </header>
 
   {% if search_was_submitted %}
   <section class="cs-search-results" aria-live="polite">
-    <h2>Search results for “{{ search_query }}”</h2>
+    <div class="cs-section-heading">
+      <div><h2>Search results</h2><p>Accessible records matching “{{ search_query }}”</p></div>
+    </div>
     {% if search_results %}
-    <ul>
+    <div class="cs-search-result-grid">
       {% for result in search_results %}
-      <li><a href="{{ result.url }}">{{ result.label }} <span class="cs-muted">· {{ result.model }}</span></a></li>
+      <a href="{{ result.url }}" data-cs-spa-link>
+        <strong>{{ result.label }}</strong>
+        <span>{{ result.model }}</span>
+      </a>
       {% endfor %}
-    </ul>
+    </div>
     {% else %}
-    <p class="cs-muted">No matching records were found in the modules available to your account.</p>
+    <div class="cs-empty-state">No matching records were found in the modules available to your account.</div>
     {% endif %}
   </section>
   {% endif %}
 
-  {% if dashboard_stats %}
-  <section class="cs-stats" aria-label="Business metrics">
-    {% for stat in dashboard_stats %}
-      {% if stat.url %}<a class="cs-stat" href="{{ stat.url }}">{% else %}<article class="cs-stat">{% endif %}
-        <span>{{ stat.label }}</span><strong>{{ stat.value }}</strong>
+  <section class="cs-section" aria-labelledby="cs-overview-title">
+    <div class="cs-section-heading">
+      <div><h2 id="cs-overview-title">Business overview</h2><p>Current database-backed operational metrics</p></div>
+      <form class="cs-date-filter" method="get" action="{% url 'admin:index' %}" data-cs-spa-form>
+        {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+        <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+        <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+        <button type="submit">Apply</button>
+      </form>
+    </div>
+    {% if dashboard_date_error %}<p class="cs-inline-alert" role="status">{{ dashboard_date_error }}</p>{% endif %}
+
+    {% if dashboard_overview_stats %}
+    <div class="cs-stat-grid">
+      {% for stat in dashboard_overview_stats %}
+      {% if stat.url %}
+      <a class="cs-stat-card" href="{{ stat.url }}" data-cs-spa-link>
+      {% else %}
+      <article class="cs-stat-card">
+      {% endif %}
+        <span class="cs-stat-label">{{ stat.label }}</span>
+        <strong class="cs-stat-value" data-cs-counter>{{ stat.value }}</strong>
         {% if stat.detail %}<small>{{ stat.detail }}</small>{% endif %}
       {% if stat.url %}</a>{% else %}</article>{% endif %}
-    {% endfor %}
-  </section>
-  {% else %}
-  <div class="cs-notice"><strong>No business metrics are available for this account yet.</strong><p>Dashboard figures and module links follow your existing Django admin permissions. Ask the site owner to grant only the access needed for your role.</p></div>
-  {% endif %}
-
-  {% if quick_actions %}
-  <section class="cs-panel cs-quick-actions" aria-labelledby="cs-quick-actions-title">
-    <h2 id="cs-quick-actions-title">Quick actions</h2>
-    <div class="cs-action-grid">
-      {% for action in quick_actions %}
-      <a class="cs-action-link" href="{{ action.url }}">{{ action.label }}</a>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-
-  <div class="cs-layout">
-    {% if can_view_projects %}
-    <section class="cs-panel">
-      <h2>Active projects &amp; upcoming work</h2>
-      {% if active_projects %}
-      <div class="cs-record-list">
-        {% for project in active_projects %}
-        <article class="cs-project-record">
-          <a href="{{ project.url }}">{{ project.record.name }}</a>
-          <div class="cs-project-meta">
-            <span>{{ project.record.progress }}% complete</span>
-            {% if project.record.deadline %}<span>Deadline {{ project.record.deadline|date:"j M Y" }}</span>{% else %}<span>No deadline recorded</span>{% endif %}
-            <span>Team:
-              {% for employee in project.record.employees.all %}{{ employee.name }}{% if not forloop.last %}, {% endif %}{% empty %}Not assigned{% endfor %}
-            </span>
-          </div>
-          <div class="cs-chart-track" role="progressbar" aria-label="Progress for {{ project.record.name }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ project.record.progress }}">
-            <span class="cs-chart-fill" style="width:{{ project.record.progress }}%"></span>
-          </div>
-        </article>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No active projects are recorded.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-
-    {% if can_view_security_reports %}
-    <section class="cs-panel">
-      <h2>Recent security reports</h2>
-      {% if recent_security_reports %}
-      <div class="cs-record-list">
-        {% for report in recent_security_reports %}
-        <article class="cs-report-record">
-          <a href="{{ report.url }}">{{ report.record.title }}</a>
-          <div class="cs-report-meta">
-            <span>{{ report.record.client }}</span>
-            <span>{{ report.record.get_severity_display }}</span>
-            <span>{{ report.record.get_remediation_status_display }}</span>
-            <span>{{ report.record.uploaded_at|date:"j M Y" }}</span>
-          </div>
-        </article>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No security reports have been uploaded.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-  </div>
-
-  <section class="cs-panel" aria-labelledby="cs-workspace-title">
-    <h2 id="cs-workspace-title">Workspace modules</h2>
-    {% if dashboard_groups %}
-    <div class="cs-workspace">
-      {% for group in dashboard_groups %}
-      <nav class="cs-module" aria-label="{{ group.label }}">
-        <h3>{{ group.label }}</h3>
-        <ul>{% for link in group.links %}<li><a href="{{ link.url }}">{{ link.label }}</a></li>{% endfor %}</ul>
-      </nav>
       {% endfor %}
     </div>
     {% else %}
-    <p class="cs-muted">No business modules are assigned to this account.</p>
+    <div class="cs-empty-state">
+      <strong>No overview metrics are available to this account.</strong>
+      <p>Your dashboard follows existing Django model permissions.</p>
+    </div>
     {% endif %}
   </section>
 
-  <div class="cs-layout">
-    <section class="cs-panel" id="cs-financial">
-      <h2>Financial performance · selected date range</h2>
-      {% if can_view_financial_chart %}
-        {% if revenue_has_data %}
-        <div class="cs-bars" role="img" aria-label="Monthly revenue and expenses in Indian rupees" aria-describedby="cs-financial-data">
+  <section class="cs-section" id="cs-charts" aria-labelledby="cs-analytics-title">
+    <div class="cs-section-heading">
+      <div><h2 id="cs-analytics-title">Business analytics</h2><p>Selected date range · no fabricated growth</p></div>
+    </div>
+    <div class="cs-chart-grid">
+      <article class="cs-panel">
+        <h3>Monthly revenue overview</h3>
+        {% if can_view_financial_chart and revenue_has_data %}
+        <div class="cs-bar-chart" role="img" aria-label="Monthly revenue and expenses">
           {% for month in revenue_chart %}
-          <div class="cs-bar-item" title="{{ month.label }} · Revenue ₹{{ month.revenue|floatformat:2 }} · Expenses ₹{{ month.expense|floatformat:2 }}{% if month.revenue_growth != None %} · Revenue growth {{ month.revenue_growth }}%{% endif %}">
-            <div class="cs-duo">
-              <div class="cs-bar cs-revenue" style="height:{{ month.revenue_height }}%"></div>
-              <div class="cs-bar cs-expense" style="height:{{ month.expense_height }}%"></div>
-            </div>
-            <span>{{ month.label }}{% if month.revenue_growth != None %}<small>{{ month.revenue_growth }}%</small>{% endif %}</span>
+          <div class="cs-bar-group" title="{{ month.label }} · Revenue ₹{{ month.revenue|floatformat:2 }} · Expenses ₹{{ month.expense|floatformat:2 }}">
+            <span class="cs-bar cs-bar-revenue" style="--cs-chart-height:{{ month.revenue_height }}%"></span>
+            <span class="cs-bar cs-bar-expense" style="--cs-chart-height:{{ month.expense_height }}%"></span>
+            <small>{{ month.label }}</small>
           </div>
           {% endfor %}
         </div>
-        <div class="cs-legend"><span>Revenue</span><span class="cs-legend-expense">Expenses</span></div>
-          <table class="cs-sr-only" id="cs-financial-data">
-            <caption>Revenue and expense totals by month, with revenue growth</caption>
-            <thead><tr><th>Month</th><th>Revenue</th><th>Expenses</th><th>Revenue growth</th></tr></thead>
-            <tbody>{% for month in revenue_chart %}
-              <tr><th>{{ month.label }}</th><td>₹{{ month.revenue|floatformat:2 }}</td><td>₹{{ month.expense|floatformat:2 }}</td><td>{% if month.revenue_growth != None %}{{ month.revenue_growth }}%{% else %}Not available{% endif %}</td></tr>
-            {% endfor %}</tbody>
-          </table>
+        <div class="cs-chart-legend"><span>Revenue</span><span>Expenses</span></div>
         {% else %}
-        <p class="cs-muted">No recorded payments or expenses in this period.</p>
+        <div class="cs-empty-state">No recorded payments or expenses are available in this period.</div>
         {% endif %}
-      {% else %}
-      <p class="cs-muted">Financial data is not available to your account.</p>
-      {% endif %}
-    </section>
+      </article>
 
-    {% if can_view_database_overview %}
-    <section class="cs-panel" id="cs-database">
-      <h2>Database &amp; deployment</h2>
-      <div class="cs-db">
-        <div><span>Database engine</span><strong>{{ database_overview.engine|capfirst }}</strong></div>
-        <div><span>Database tables</span><strong>{{ database_overview.tables }}</strong></div>
-        <div><span>Connection</span><strong>{{ database_overview.connection_status }}</strong></div>
-        <div><span>Migration status</span><strong>{{ database_overview.migration_status }}</strong></div>
-        <div id="cs-backup"><span>Latest verified backup</span><strong>{{ database_overview.backup_status }}</strong></div>
-        <div><span>Storage usage</span><strong>{{ database_overview.storage_status }}</strong></div>
-        <div><span>Password reset email</span><strong>{{ dashboard_email_status }}</strong></div>
-        <div><span>Deployment</span><strong>{{ database_overview.deployment_status }}</strong></div>
-        <div><span>Application health</span><strong>{{ database_overview.application_health }}</strong></div>
-      </div>
-      {% if database_record_counts %}
-      <h3 style="margin:16px 0 8px">Records by accessible application</h3>
-      <div class="cs-breakdown">
-        {% for app in database_record_counts %}
-        <div class="cs-breakdown-row"><span>{{ app.application }}</span><strong>{{ app.records }} records</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No application record counts are available to this account.</p>
-      {% endif %}
-      <p class="cs-muted" style="margin:12px 0 0">Backup monitoring is not configured; storage persistence is not verified by the application.</p>
-    </section>
-    {% else %}
-    <section class="cs-panel" id="cs-database">
-      <h2>Database &amp; deployment</h2>
-      <p class="cs-muted">Database diagnostics are not available to your account.</p>
-    </section>
-    {% endif %}
-  </div>
-
-  <div class="cs-layout" id="cs-charts">
-    {% if can_view_clients %}
-    <section class="cs-panel">
-      <h2>Client growth · selected date range</h2>
-      {% if client_growth_has_data %}
-      <div class="cs-growth-bars" aria-hidden="true">
-        {% for month in client_growth_chart %}
-        <div class="cs-growth-item" title="{{ month.label }} · {{ month.count }} clients">
-          <span class="cs-growth-count">{{ month.count }}</span>
-          <span class="cs-growth-fill" style="height:{{ month.height }}%"></span>
-          <span class="cs-growth-label">{{ month.label }}</span>
+      <article class="cs-panel">
+        <h3>Client growth</h3>
+        {% if can_view_clients and client_growth_has_data %}
+        <div class="cs-client-chart">
+          {% for month in client_growth_chart %}
+          <div class="cs-client-bar" title="{{ month.label }} · {{ month.count }} clients">
+            <span style="--cs-chart-height:{{ month.height }}%"></span>
+            <small>{{ month.label }}</small>
+          </div>
+          {% endfor %}
         </div>
-        {% endfor %}
-      </div>
-      <table class="cs-sr-only">
-        <caption>Clients created by month</caption>
-        <thead><tr><th>Month</th><th>Clients</th></tr></thead>
-        <tbody>{% for month in client_growth_chart %}<tr><th>{{ month.label }}</th><td>{{ month.count }}</td></tr>{% endfor %}</tbody>
-      </table>
-      {% else %}
-      <p class="cs-muted">No client records were created in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
+        {% elif can_view_clients %}
+        <div class="cs-empty-state">No client records were created in this date range.</div>
+        {% else %}
+        <div class="cs-empty-state">Client analytics are not available to this account.</div>
+        {% endif %}
+      </article>
 
-    {% if can_view_projects %}
-    <section class="cs-panel">
-      <h2>Project completion</h2>
-      {% if project_completion_chart %}
-      <div class="cs-chart-list">
-        {% for project in project_completion_chart %}
-        <div class="cs-chart-row" title="{{ project.name }} · {{ project.progress }}% complete">
-          <span class="cs-chart-label">{{ project.name }}</span>
-          <span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ project.progress }}%"></span></span>
-          <strong>{{ project.progress }}%</strong>
+      <article class="cs-panel">
+        <h3>Project completion status</h3>
+        {% if can_view_projects and project_completion_chart %}
+        <div class="cs-progress-list">
+          {% for project in project_completion_chart %}
+          <div class="cs-progress-row">
+            <span>{{ project.label }}</span>
+            <div class="cs-progress-track"><span style="--cs-progress:{{ project.progress }}%"></span></div>
+            <strong>{{ project.progress }}%</strong>
+          </div>
+          {% endfor %}
         </div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No projects are available.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-  </div>
+        {% elif can_view_projects %}
+        <div class="cs-empty-state">No project records are available.</div>
+        {% else %}
+        <div class="cs-empty-state">Project analytics are not available to this account.</div>
+        {% endif %}
+      </article>
 
-  <div class="cs-layout">
-    {% if can_view_enquiries and enquiry_conversion %}
-    <section class="cs-panel">
-      <h2>Enquiry conversion · selected date range</h2>
-      {% if enquiry_conversion.total %}
-      <div class="cs-breakdown-row"><span>{{ enquiry_conversion.converted }} of {{ enquiry_conversion.total }} enquiries linked to clients</span><strong>{{ enquiry_conversion.rate }}%</strong></div>
-      <div class="cs-conversion" role="img" aria-label="Enquiry conversion rate: {{ enquiry_conversion.rate }} percent">
-        <span style="width:{{ enquiry_conversion.rate }}%"></span>
-      </div>
-      {% else %}
-      <p class="cs-muted">No enquiries were received in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
+      <article class="cs-panel">
+        <h3>Service demand</h3>
+        {% if can_view_service_demand and service_demand %}
+        <div class="cs-progress-list">
+          {% for item in service_demand %}
+          <div class="cs-progress-row">
+            <span>{{ item.category }}</span>
+            <div class="cs-progress-track"><span style="--cs-progress:{{ item.width }}%"></span></div>
+            <strong>{{ item.count }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% elif can_view_service_demand %}
+        <div class="cs-empty-state">No service enquiries were received in this date range.</div>
+        {% else %}
+        <div class="cs-empty-state">Service demand is not available to this account.</div>
+        {% endif %}
+      </article>
 
-    {% if can_view_invoices %}
-    <section class="cs-panel">
-      <h2>Payment status · selected date range</h2>
-      {% if payment_status_has_data %}
-      <div class="cs-chart-list">
-        {% for item in payment_status_chart %}
-        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No invoices were recorded in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-  </div>
+      <article class="cs-panel">
+        <h3>Payment status</h3>
+        {% if can_view_invoices and payment_status_has_data %}
+        <div class="cs-progress-list">
+          {% for item in payment_status_chart %}
+          <div class="cs-progress-row">
+            <span>{{ item.label }}</span>
+            <div class="cs-progress-track"><span style="--cs-progress:{{ item.width }}%"></span></div>
+            <strong>{{ item.count }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% elif can_view_invoices %}
+        <div class="cs-empty-state">No invoices were recorded in this date range.</div>
+        {% else %}
+        <div class="cs-empty-state">Invoice analytics are not available to this account.</div>
+        {% endif %}
+      </article>
 
-  <div class="cs-layout">
-    {% if can_view_support_tickets %}
-    <section class="cs-panel">
-      <h2>Support tickets · selected date range</h2>
-      {% if support_tickets_have_data %}
-      <div class="cs-chart-list">
-        {% for item in support_ticket_chart %}
-        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No support tickets were created in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-
-    {% if can_view_service_demand %}
-    <section class="cs-panel">
-      <h2>Service category demand · selected date range</h2>
-      {% if service_demand %}
-      <div class="cs-chart-list">
-        {% for item in service_demand %}
-        <div class="cs-chart-row"><span class="cs-chart-label">{{ item.category }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ item.width }}%"></span></span><strong>{{ item.count }}</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No service enquiries were received in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-  </div>
-
-  <div class="cs-layout">
-    {% if can_view_employee_workload %}
-    <section class="cs-panel">
-      <h2>Open employee workload</h2>
-      {% if employee_workload %}
-      <div class="cs-breakdown">
-        {% for employee in employee_workload %}
-        <div class="cs-breakdown-row"><span>{{ employee.assigned_to__name }}</span><strong>{{ employee.task_count }} tasks</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No open tasks are assigned to employees.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-
-    {% if can_view_activity %}
-    <section class="cs-panel">
-      <h2>Recent admin activity</h2>
-      {% if recent_activity %}
-      <div class="cs-table-wrap"><table class="cs-table">
-        <thead><tr><th>When</th><th>Admin</th><th>Action</th></tr></thead>
-        <tbody>{% for event in recent_activity %}
-          <tr><td>{{ event.created_at|date:"j M H:i" }}</td><td>{{ event.user }}</td><td>{{ event.action }} {{ event.object_type }}</td></tr>
-        {% endfor %}</tbody>
-      </table></div>
-      {% else %}<p class="cs-muted">No admin activity recorded.</p>{% endif %}
-    </section>
-    {% endif %}
-
-    {% if security_findings %}
-    <section class="cs-panel">
-      <h2>Security report severity · selected date range</h2>
-      {% if security_findings_have_data %}
-      <div class="cs-chart-list">
-        {% for finding in security_findings %}
-        <div class="cs-chart-row"><span class="cs-chart-label">{{ finding.label }}</span><span class="cs-chart-track"><span class="cs-chart-fill" style="width:{{ finding.width }}%"></span></span><strong>{{ finding.count }}</strong></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="cs-muted">No security reports were uploaded in this date range.</p>
-      {% endif %}
-    </section>
-    {% endif %}
-
-    <section class="cs-panel">
-      <h2>Connected services</h2>
-      <div class="cs-integrations">
-        {% for integration, status in dashboard_integration_status.items %}
-        <div class="cs-integration"><span>{{ integration }}</span><strong>{{ status }}</strong></div>
-        {% endfor %}
-      </div>
-      <p class="cs-muted" style="margin:10px 0 0">Integrations are not marked connected unless configured. Email configuration does not confirm a successful delivery.</p>
-    </section>
-  </div>
-
-  <div class="cs-layout">
-    <section class="cs-panel">
-      <h2>Unread notifications · {{ unread_notification_count }}</h2>
-      {% if can_view_notifications %}
-        {% if recent_notifications %}
-        <div class="cs-table-wrap"><table class="cs-table">
-          <thead><tr><th>When</th><th>Notification</th><th>Message</th></tr></thead>
-          <tbody>{% for notification in recent_notifications %}
-            <tr><td>{{ notification.created_at|date:"j M H:i" }}</td><td><a href="{% url 'admin:business_adminnotification_change' notification.pk %}">{{ notification.title }}</a></td><td>{{ notification.message }}</td></tr>
-          {% endfor %}</tbody>
-        </table></div>
-        {% else %}<p class="cs-muted">No unread notifications.</p>{% endif %}
-      {% else %}
-      <p class="cs-muted">Notification records are not available to your account.</p>
-      {% endif %}
-    </section>
-
-    <section class="cs-panel">
-      <h2>Recent enquiries</h2>
-      {% if can_view_enquiries %}
-        {% if recent_enquiries %}
-        <div class="cs-table-wrap"><table class="cs-table">
-          <thead><tr><th>Reference</th><th>Contact</th><th>Type</th><th>Status</th></tr></thead>
-          <tbody>{% for enquiry in recent_enquiries %}
-            <tr><td><a href="{% url 'admin:business_enquiry_change' enquiry.pk %}">{{ enquiry.reference }}</a></td><td>{{ enquiry.full_name }}</td><td>{{ enquiry.get_request_type_display }}</td><td><span class="cs-status">{{ enquiry.get_status_display }}</span></td></tr>
-          {% endfor %}</tbody>
-        </table></div>
-        {% else %}<p class="cs-muted">No enquiries have been received yet.</p>{% endif %}
-      {% else %}
-      <p class="cs-muted">Enquiry records are not available to your account.</p>
-      {% endif %}
-    </section>
-  </div>
-
-  <section class="cs-panel cs-founder" aria-label="Company founder">
-    <img src="/rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO" width="50" height="50">
-    <div><strong>Rajeev Rathour</strong><span class="cs-muted">Founder &amp; CEO · Cyber Shield</span></div>
+      <article class="cs-panel">
+        <h3>Staff workload</h3>
+        {% if can_view_employee_workload and employee_workload %}
+        <div class="cs-progress-list">
+          {% for employee in employee_workload %}
+          <div class="cs-progress-row">
+            <span>{{ employee.assigned_to__name }}</span>
+            <div class="cs-progress-track"><span style="--cs-progress:{{ employee.task_count }}%"></span></div>
+            <strong>{{ employee.task_count }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% elif can_view_employee_workload %}
+        <div class="cs-empty-state">No open tasks are assigned to staff.</div>
+        {% else %}
+        <div class="cs-empty-state">Staff workload is not available to this account.</div>
+        {% endif %}
+      </article>
+    </div>
   </section>
+
+  <section class="cs-section" aria-labelledby="cs-requests-title">
+    <div class="cs-section-heading">
+      <div><h2 id="cs-requests-title">Recent client requests</h2><p>Incoming enquiries from the public website</p></div>
+      {% if can_view_enquiries %}
+      <a class="cs-secondary-button" href="{% url 'admin:business_enquiry_changelist' %}" data-cs-spa-link>View all requests</a>
+      {% endif %}
+    </div>
+    <div class="cs-panel cs-table-panel">
+      {% if can_view_enquiries and recent_enquiries %}
+      <div class="cs-table-toolbar">
+        <input type="search" placeholder="Search requests" aria-label="Search client requests" data-cs-request-search>
+        <select aria-label="Filter request status" data-cs-request-filter>
+          <option value="">All statuses</option>
+          <option value="new">New</option>
+          <option value="accepted">Accepted</option>
+          <option value="rejected">Rejected</option>
+          <option value="assigned">Assigned</option>
+        </select>
+      </div>
+      <div class="cs-table-wrap">
+        <table class="cs-table">
+          <thead><tr><th>Client</th><th>Service</th><th>Budget</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for enquiry in recent_enquiries %}
+            <tr data-cs-request-row data-cs-request-status="{{ enquiry.status }}">
+              <td><strong>{{ enquiry.full_name }}</strong><small>{{ enquiry.email }}</small></td>
+              <td>{{ enquiry.service }}</td>
+              <td>{% if enquiry.budget %}₹{{ enquiry.budget }}{% else %}Not provided{% endif %}</td>
+              <td><span class="cs-status cs-status-{{ enquiry.priority }}">{{ enquiry.get_priority_display }}</span></td>
+              <td><span class="cs-status cs-status-{{ enquiry.status }}">{{ enquiry.get_status_display }}</span></td>
+              <td class="cs-request-actions">
+                <a href="{% url 'admin:business_enquiry_change' enquiry.pk %}" data-cs-spa-link>View</a>
+                <button type="button" data-cs-enquiry-action="accept" data-cs-action-url="{% url 'admin:dashboard_enquiry_action' enquiry.pk 'accept' %}">Accept</button>
+                <button type="button" data-cs-enquiry-action="reject" data-cs-action-url="{% url 'admin:dashboard_enquiry_action' enquiry.pk 'reject' %}">Reject</button>
+                <button type="button" data-cs-enquiry-action="convert" data-cs-action-url="{% url 'admin:dashboard_enquiry_action' enquiry.pk 'convert' %}">Convert</button>
+                <button type="button" data-cs-enquiry-action="create_project" data-cs-action-url="{% url 'admin:dashboard_enquiry_action' enquiry.pk 'create_project' %}">Create project</button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% elif can_view_enquiries %}
+      <div class="cs-empty-state">No client requests have been received yet.</div>
+      {% else %}
+      <div class="cs-empty-state">Client request records are not available to this account.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if can_view_projects %}
+  <section class="cs-section" aria-labelledby="cs-projects-title">
+    <div class="cs-section-heading">
+      <div><h2 id="cs-projects-title">Project management</h2><p>Database-backed table and Kanban views</p></div>
+      <div class="cs-view-toggle" aria-label="Project view">
+        <button type="button" class="cs-view-toggle-active" data-cs-project-view="table">Table</button>
+        <button type="button" data-cs-project-view="kanban">Kanban</button>
+      </div>
+    </div>
+    <div class="cs-panel cs-table-panel" data-cs-project-view-panel="table">
+      {% if active_projects %}
+      <div class="cs-table-wrap">
+        <table class="cs-table">
+          <thead><tr><th>Project</th><th>Client</th><th>Assigned</th><th>Deadline</th><th>Priority</th><th>Status</th><th>Progress</th></tr></thead>
+          <tbody>
+            {% for project in active_projects %}
+            <tr>
+              <td><a href="{{ project.url }}" data-cs-spa-link><strong>{{ project.record.name }}</strong></a></td>
+              <td>{{ project.record.client }}</td>
+              <td>{% for employee in project.record.employees.all %}{{ employee.name }}{% if not forloop.last %}, {% endif %}{% empty %}Not assigned{% endfor %}</td>
+              <td>{% if project.record.deadline %}{{ project.record.deadline|date:"j M Y" }}{% else %}Not set{% endif %}</td>
+              <td><span class="cs-status cs-status-{{ project.record.priority }}">{{ project.record.get_priority_display }}</span></td>
+              <td><span class="cs-status cs-status-{{ project.record.status }}">{{ project.record.get_status_display }}</span></td>
+              <td>{{ project.record.progress }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="cs-empty-state">No active or in-progress projects are recorded.</div>
+      {% endif %}
+    </div>
+    <div class="cs-kanban" data-cs-project-view-panel="kanban" hidden>
+      <section class="cs-kanban-column">
+        <h3>Pending <span>{{ project_kanban.pending|length }}</span></h3>
+        {% for project in project_kanban.pending %}
+        <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
+          <strong>{{ project.record.name }}</strong>
+          <span>{{ project.record.client }}</span>
+          <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
+        </a>
+        {% empty %}
+        <p class="cs-kanban-empty">No projects in this status.</p>
+        {% endfor %}
+      </section>
+      <section class="cs-kanban-column">
+        <h3>In progress <span>{{ project_kanban.in_progress|length }}</span></h3>
+        {% for project in project_kanban.in_progress %}
+        <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
+          <strong>{{ project.record.name }}</strong>
+          <span>{{ project.record.client }}</span>
+          <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
+        </a>
+        {% empty %}
+        <p class="cs-kanban-empty">No projects in this status.</p>
+        {% endfor %}
+      </section>
+      <section class="cs-kanban-column">
+        <h3>Under review <span>{{ project_kanban.under_review|length }}</span></h3>
+        {% for project in project_kanban.under_review %}
+        <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
+          <strong>{{ project.record.name }}</strong>
+          <span>{{ project.record.client }}</span>
+          <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
+        </a>
+        {% empty %}
+        <p class="cs-kanban-empty">No projects in this status.</p>
+        {% endfor %}
+      </section>
+      <section class="cs-kanban-column">
+        <h3>Completed <span>{{ project_kanban.completed|length }}</span></h3>
+        {% for project in project_kanban.completed %}
+        <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
+          <strong>{{ project.record.name }}</strong>
+          <span>{{ project.record.client }}</span>
+          <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
+        </a>
+        {% empty %}
+        <p class="cs-kanban-empty">No projects in this status.</p>
+        {% endfor %}
+      </section>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if can_view_database_overview %}
+  <section class="cs-section" id="cs-database" aria-labelledby="cs-system-title">
+    <div class="cs-section-heading">
+      <div><h2 id="cs-system-title">System overview</h2><p>Verified configuration and runtime information only</p></div>
+    </div>
+    <div class="cs-system-grid">
+      <article class="cs-panel"><span>Database connectivity</span><strong>{{ database_overview.connection_status }}</strong><small>{{ database_overview.engine }} · {{ database_overview.tables }} tables</small></article>
+      <article class="cs-panel"><span>Website status</span><strong>Static website served by Django</strong><small>Public website is not connected to dashboard publishing</small></article>
+      <article class="cs-panel"><span>Email service configuration</span><strong>{{ dashboard_email_status }}</strong><small>Configuration does not confirm delivery</small></article>
+      <article class="cs-panel"><span>Security monitoring</span><strong>{{ dashboard_security_monitoring_status }}</strong><small>Application monitoring is not configured</small></article>
+      <article class="cs-panel"><span>Backup status</span><strong>{{ database_overview.backup_status }}</strong><small>{{ database_overview.storage_status }}</small></article>
+      <article class="cs-panel"><span>Application health</span><strong>{{ database_overview.application_health }}</strong><small>Current request completed successfully</small></article>
+    </div>
+  </section>
+  {% endif %}
 </section>
+
+{% if can_add_project %}
+<div class="cs-modal-backdrop" data-cs-project-modal hidden>
+  <section class="cs-modal" role="dialog" aria-modal="true" aria-labelledby="cs-project-modal-title">
+    <div class="cs-modal-header">
+      <div>
+        <span class="cs-eyebrow">NEW PROJECT</span>
+        <h2 id="cs-project-modal-title">{% if project_create_enquiry %}Create project from {{ project_create_enquiry.reference }}{% else %}Create a new project{% endif %}</h2>
+      </div>
+      {% endif %}
+      <button class="cs-icon-button" type="button" data-cs-project-modal-close aria-label="Close project modal">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    {% if project_create_enquiry %}
+    <p class="cs-modal-context">Client request from {{ project_create_enquiry.full_name }} · {{ project_create_enquiry.email }}</p>
+    {% endif %}
+    <form method="post" action="{% url 'business:admin-project-create' %}" enctype="multipart/form-data" data-cs-project-form>
+      {% csrf_token %}
+      {{ project_create_form.as_p }}
+      <div class="cs-modal-footer">
+        <button class="cs-secondary-button" type="button" data-cs-project-modal-close>Cancel</button>
+        <button class="cs-primary-button" type="submit">Create project</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<div class="cs-toast" data-cs-toast role="status" aria-live="polite" hidden></div>
 {% endblock %}

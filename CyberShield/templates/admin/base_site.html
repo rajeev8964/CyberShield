@@ -14,7 +14,7 @@
 {% endblock %}
 
 {% block branding %}
-<a class="cs-admin-brand" href="{% url 'admin:index' %}">
+<a class="cs-admin-brand" href="{% url 'admin:index' %}" data-cs-spa-link>
   <img src="/logo.svg" alt="Cyber Shield logo" width="38" height="38">
   <span>CYBER <strong>SHIELD</strong><small>Management Console</small></span>
 </a>
@@ -23,39 +23,70 @@
 {% block usertools %}
 {% if has_permission %}
 <div id="user-tools" class="cs-user-tools">
-  <span class="cs-signed-in">Signed in: <strong>{% firstof user.get_short_name user.get_username %}</strong></span>
-  <form class="cs-global-search" method="get" action="{% url 'admin:index' %}" role="search">
+  <form class="cs-global-search" method="get" action="{% url 'admin:index' %}" role="search" data-cs-spa-search>
     <label class="cs-sr-only" for="cs-admin-search">Search accessible admin records</label>
-    <input id="cs-admin-search" type="search" name="q" maxlength="100" placeholder="Search records">
-    <button type="submit" aria-label="Search admin records">Search</button>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+    <input id="cs-admin-search" type="search" name="q" maxlength="100" placeholder="Search clients, projects, tickets">
   </form>
 
   <time class="cs-date" data-ist-clock datetime="{{ cs_admin_now|date:'c' }}">{{ cs_admin_now|date:"j M Y, H:i" }} IST</time>
 
-  <button class="cs-fullscreen-toggle" id="cs-fullscreen-toggle" type="button" aria-label="Enter fullscreen" title="Toggle fullscreen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"></path></svg>
+  {% if cs_can_create_project %}
+  <button class="cs-new-project" type="button" data-cs-open-project>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+    <span>New project</span>
   </button>
-
-  {% if cs_notification_url %}
-  <a class="cs-notification-link{% if cs_unread_notification_count %} has-unread{% endif %}" href="{{ cs_notification_url }}" aria-label="Notifications, {{ cs_unread_notification_count }} unread">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
-    <span class="cs-notification-count">{{ cs_unread_notification_count }}</span>
-  </a>
   {% endif %}
 
-  <div class="cs-founder-profile">
-    <img src="/rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO" width="38" height="38">
-    <span><strong>Rajeev Rathour</strong><small>Founder &amp; CEO</small></span>
+  <div class="cs-dropdown-wrap">
+    <button class="cs-icon-button cs-notification-button" type="button" data-cs-dropdown-toggle="notifications" aria-label="Notifications, {{ cs_unread_notification_count }} unread" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
+      <span class="cs-notification-count">{{ cs_unread_notification_count }}</span>
+    </button>
+    <div class="cs-dropdown cs-notification-dropdown" data-cs-dropdown="notifications" hidden>
+      <div class="cs-dropdown-header">
+        <strong>Notifications</strong>
+        {% if cs_notification_url %}<a href="{{ cs_notification_url }}" data-cs-spa-link>View all</a>{% endif %}
+      </div>
+      {% if cs_notifications %}
+      {% for notification in cs_notifications %}
+      <a class="cs-dropdown-item" href="{{ notification.admin_url|default:cs_notification_url }}" data-cs-spa-link>
+        <strong>{{ notification.title }}</strong>
+        <span>{{ notification.message }}</span>
+        <small>{{ notification.created_at|timesince }} ago</small>
+      </a>
+      {% endfor %}
+      {% else %}
+      <p class="cs-dropdown-empty">No unread notifications.</p>
+      {% endif %}
+    </div>
   </div>
 
-  {% if cs_profile_url %}<a href="{{ cs_profile_url }}">Profile settings</a>{% endif %}
-  {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">Change password</a>{% endif %}
-  <a class="cs-live-link" href="/" target="_blank" rel="noopener noreferrer">View live website</a>
-  <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
-    {% csrf_token %}
-    <button type="submit">Log out</button>
-  </form>
-  {% include "admin/color_theme_toggle.html" %}
+  <button class="cs-icon-button" type="button" data-cs-theme-toggle aria-label="Toggle light and dark theme">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+  </button>
+
+  <div class="cs-dropdown-wrap">
+    <button class="cs-profile-button" type="button" data-cs-dropdown-toggle="profile" aria-label="Open profile menu" aria-expanded="false">
+      <img src="/rajeev-rathour.png" alt="Rajeev Rathour, Founder and CEO" width="34" height="34">
+      <span><strong>{% firstof user.get_short_name user.get_username %}</strong><small>{{ cs_admin_role }}</small></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+    </button>
+    <div class="cs-dropdown cs-profile-dropdown" data-cs-dropdown="profile" hidden>
+      <div class="cs-dropdown-header"><strong>Account</strong></div>
+      {% if cs_profile_url %}
+      <a class="cs-dropdown-item" href="{{ cs_profile_url }}" data-cs-spa-link><strong>My profile</strong><span>Manage account details</span></a>
+      {% endif %}
+      {% if user.has_usable_password %}
+      <a class="cs-dropdown-item" href="{% url 'admin:password_change' %}" data-cs-spa-link><strong>Change password</strong><span>Use secure password reset</span></a>
+      {% endif %}
+      <a class="cs-dropdown-item" href="/" target="_blank" rel="noopener noreferrer"><strong>View live website</strong><span>Open public website</span></a>
+      <form method="post" action="{% url 'admin:logout' %}" class="cs-dropdown-logout">
+        {% csrf_token %}
+        <button type="submit">Secure logout</button>
+      </form>
+    </div>
+  </div>
 </div>
 {% endif %}
 {% endblock %}
