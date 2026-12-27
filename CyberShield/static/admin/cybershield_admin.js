@@ -223,8 +223,8 @@ document.addEventListener("DOMContentLoaded", function () {
         throw new Error(data.error || "The project could not be created.");
       }
       closeProjectModal();
-      showToast(`${data.project.name} was created successfully.`);
       await navigate("/admin/");
+      showToast(`${data.project.name} was created successfully.`);
     } catch (error) {
       showToast(error.message, true);
     } finally {

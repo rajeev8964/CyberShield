@@ -290,49 +290,37 @@
         <h3>Pending <span>{{ project_kanban.pending|length }}</span></h3>
         {% for project in project_kanban.pending %}
         <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
-          <strong>{{ project.record.name }}</strong>
-          <span>{{ project.record.client }}</span>
+          <strong>{{ project.record.name }}</strong><span>{{ project.record.client }}</span>
           <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
         </a>
-        {% empty %}
-        <p class="cs-kanban-empty">No projects in this status.</p>
-        {% endfor %}
+        {% empty %}<p class="cs-kanban-empty">No projects in this status.</p>{% endfor %}
       </section>
       <section class="cs-kanban-column">
         <h3>In progress <span>{{ project_kanban.in_progress|length }}</span></h3>
         {% for project in project_kanban.in_progress %}
         <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
-          <strong>{{ project.record.name }}</strong>
-          <span>{{ project.record.client }}</span>
+          <strong>{{ project.record.name }}</strong><span>{{ project.record.client }}</span>
           <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
         </a>
-        {% empty %}
-        <p class="cs-kanban-empty">No projects in this status.</p>
-        {% endfor %}
+        {% empty %}<p class="cs-kanban-empty">No projects in this status.</p>{% endfor %}
       </section>
       <section class="cs-kanban-column">
         <h3>Under review <span>{{ project_kanban.under_review|length }}</span></h3>
         {% for project in project_kanban.under_review %}
         <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
-          <strong>{{ project.record.name }}</strong>
-          <span>{{ project.record.client }}</span>
+          <strong>{{ project.record.name }}</strong><span>{{ project.record.client }}</span>
           <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
         </a>
-        {% empty %}
-        <p class="cs-kanban-empty">No projects in this status.</p>
-        {% endfor %}
+        {% empty %}<p class="cs-kanban-empty">No projects in this status.</p>{% endfor %}
       </section>
       <section class="cs-kanban-column">
         <h3>Completed <span>{{ project_kanban.completed|length }}</span></h3>
         {% for project in project_kanban.completed %}
         <a class="cs-kanban-card" href="{{ project.url }}" data-cs-spa-link>
-          <strong>{{ project.record.name }}</strong>
-          <span>{{ project.record.client }}</span>
+          <strong>{{ project.record.name }}</strong><span>{{ project.record.client }}</span>
           <small>{{ project.record.progress }}% · {{ project.record.get_priority_display }}</small>
         </a>
-        {% empty %}
-        <p class="cs-kanban-empty">No projects in this status.</p>
-        {% endfor %}
+        {% empty %}<p class="cs-kanban-empty">No projects in this status.</p>{% endfor %}
       </section>
     </div>
   </section>
@@ -363,7 +351,6 @@
         <span class="cs-eyebrow">NEW PROJECT</span>
         <h2 id="cs-project-modal-title">{% if project_create_enquiry %}Create project from {{ project_create_enquiry.reference }}{% else %}Create a new project{% endif %}</h2>
       </div>
-      {% endif %}
       <button class="cs-icon-button" type="button" data-cs-project-modal-close aria-label="Close project modal">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
       </button>
@@ -381,6 +368,7 @@
     </form>
   </section>
 </div>
+{% endif %}
 
 <div class="cs-toast" data-cs-toast role="status" aria-live="polite" hidden></div>
 {% endblock %}
