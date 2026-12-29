@@ -23,9 +23,15 @@ SITE_FILES = {
     "logo.svg": "logo.svg",
     "shield.png": "shield.png",
     "rajeev-rathour.png": "rajeev-rathour.png",
+    "vaibhav-shukla-profile.webp": "vaibhav-shukla-profile.webp",
 }
 
-IMAGE_FILES = {"logo.svg", "shield.png", "rajeev-rathour.png"}
+IMAGE_FILES = {
+    "logo.svg",
+    "shield.png",
+    "rajeev-rathour.png",
+    "vaibhav-shukla-profile.webp",
+}
 
 
 def serve_site_file(request, filename):
@@ -35,7 +41,12 @@ def serve_site_file(request, filename):
     if not file_path.is_file():
         raise Http404
 
-    response = FileResponse(file_path.open("rb"))
+    content_type = (
+        "image/webp"
+        if filename == "vaibhav-shukla-profile.webp"
+        else None
+    )
+    response = FileResponse(file_path.open("rb"), content_type=content_type)
     if filename in IMAGE_FILES:
         # Cache large, unchanged image assets so repeat visits do not download them again.
         response["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
