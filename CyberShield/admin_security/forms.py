@@ -1,15 +1,149 @@
 import logging
+import hashlib
+import hmac
+from datetime import timedelta
 from smtplib import SMTPException
 
-from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
 from django.template import loader
+from django.utils import timezone
 
 from .email_backend import EmailDeliveryError
+from .models import AdminLoginThrottle
 
 
 logger = logging.getLogger(__name__)
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_WINDOW = timedelta(minutes=15)
+LOGIN_LOCKOUT = timedelta(minutes=15)
+
+
+def _login_key(value):
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        value.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _login_attempts(request, username):
+    address = request.META.get("REMOTE_ADDR", "")
+    normalized_username = username.strip().casefold()
+    return (
+        _login_key(f"admin-login-ip\0{address}"),
+        _login_key(f"admin-login-user\0{normalized_username}"),
+    )
+
+
+def _consume_login_limit(request, username):
+    now = timezone.now()
+    keys = _login_attempts(request, username)
+    with transaction.atomic():
+        attempts = [
+            AdminLoginThrottle.objects.select_for_update().filter(key=key).first()
+            for key in keys
+        ]
+        retry_after = max(
+            (
+                int((attempt.locked_until - now).total_seconds())
+                for attempt in attempts
+                if attempt and attempt.locked_until and attempt.locked_until > now
+            ),
+            default=0,
+        )
+        if retry_after:
+            return retry_after
+
+        for key, attempt in zip(keys, attempts):
+            if attempt is None:
+                attempt = AdminLoginThrottle(
+                    key=key,
+                    window_started_at=now,
+                )
+            elif now - attempt.window_started_at >= LOGIN_WINDOW:
+                attempt.failures = 0
+                attempt.window_started_at = now
+                attempt.locked_until = None
+            attempt.failures += 1
+            attempt.locked_until = (
+                now + LOGIN_LOCKOUT
+                if attempt.failures >= LOGIN_FAILURE_LIMIT
+                else None
+            )
+            if attempt._state.adding:
+                attempt.save()
+            else:
+                attempt.save(
+                    update_fields=["failures", "window_started_at", "locked_until"]
+                )
+    return 0
+
+
+def _clear_login_limit(request, username):
+    keys = _login_attempts(request, username)
+    AdminLoginThrottle.objects.filter(key__in=keys).delete()
+
+
+class AdminAuthenticationForm(AuthenticationForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["username"].label = "Username or email"
+        self.fields["username"].widget.attrs.update(
+            {
+                "autocomplete": "username",
+                "placeholder": "Username or email",
+                "class": "auth-input",
+            }
+        )
+        self.fields["password"].widget.attrs.update(
+            {
+                "autocomplete": "current-password",
+                "placeholder": "Password",
+                "class": "auth-input",
+            }
+        )
+
+    def clean(self):
+        username = self.cleaned_data.get("username")
+        password = self.cleaned_data.get("password")
+        if not username or not password:
+            return super().clean()
+
+        retry_after = _consume_login_limit(self.request, username)
+        if retry_after:
+            raise ValidationError(
+                "Too many failed login attempts. Please try again later.",
+                code="login_throttled",
+            )
+
+        login_username = username
+        if "@" in username:
+            user_model = get_user_model()
+            email_match = user_model._default_manager.filter(
+                email__iexact=username
+            ).values_list(user_model.USERNAME_FIELD, flat=True).first()
+            if email_match:
+                login_username = email_match
+
+        self.user_cache = authenticate(
+            self.request,
+            username=login_username,
+            password=password,
+        )
+        if self.user_cache is None:
+            raise ValidationError(
+                self.error_messages["invalid_login"],
+                code="invalid_login",
+                params={"username": self.username_field.verbose_name},
+            )
+        self.confirm_login_allowed(self.user_cache)
+        _clear_login_limit(self.request, username)
+        return self.cleaned_data
 
 
 class PasswordResetDeliveryError(RuntimeError):

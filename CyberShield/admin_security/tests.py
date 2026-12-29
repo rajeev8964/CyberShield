@@ -161,6 +161,39 @@ class AdminAuthenticationTests(TestCase):
             login_page.context["form"].fields["username"].widget.input_type,
             "text",
         )
+        self.assertContains(login_page, "Username or email")
+        self.assertContains(login_page, "Forgot password?")
+        self.assertContains(login_page, "password-toggle")
+
+    def test_admin_login_accepts_registered_email(self):
+        response = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.owner.email,
+                "password": "Secure-test-Password-928!",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.client.session["_auth_user_id"])
+
+    def test_admin_login_throttles_repeated_failures(self):
+        for attempt in range(5):
+            response = self.client.post(
+                "/admin/login/",
+                {
+                    "username": self.owner.username,
+                    "password": "Incorrect-password-999!",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+        throttled = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.owner.username,
+                "password": "Incorrect-password-999!",
+            },
+        )
+        self.assertContains(throttled, "Too many failed login attempts")
 
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(

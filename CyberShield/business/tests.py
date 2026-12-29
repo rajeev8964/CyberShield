@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
 from django.test import Client as TestClient
@@ -15,6 +16,8 @@ from .models import (
     Client,
     Enquiry,
     MeetingRequest,
+    Project,
+    ProjectDocument,
     SecurityReport,
     SupportTicket,
 )
@@ -273,3 +276,227 @@ class RemovedDashboardRouteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Site administration")
         self.assertNotContains(response, "Business overview")
+
+
+class AdminDashboardTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            username="dashboard-admin",
+            email="dashboard-admin@example.test",
+            password="Secure-test-Dashboard-921!",
+        )
+        self.client.force_login(self.admin)
+
+    def create_enquiry(self, **overrides):
+        values = {
+            "full_name": "Dashboard Customer",
+            "email": "customer@example.test",
+            "phone": "+91 9876543210",
+            "service": "Website Development",
+            "subject": "New website",
+            "message": "Please build a secure website.",
+            "request_type": Enquiry.RequestType.GENERAL,
+            "status": Enquiry.Status.NEW,
+        }
+        values.update(overrides)
+        return Enquiry.objects.create(**values)
+
+    def test_dashboard_uses_database_counts(self):
+        client = Client.objects.create(name="Counted Client")
+        self.create_enquiry()
+        Project.objects.create(
+            client=client,
+            name="Pending",
+            status=Project.Status.PENDING,
+        )
+        Project.objects.create(
+            client=client,
+            name="Active",
+            status=Project.Status.ACTIVE,
+        )
+        Project.objects.create(
+            client=client,
+            name="Completed",
+            status=Project.Status.COMPLETED,
+        )
+        Project.objects.create(
+            client=client,
+            name="On hold",
+            status=Project.Status.ON_HOLD,
+        )
+
+        response = self.client.get(reverse("dashboard:index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["counts"]["clients"], 1)
+        self.assertEqual(response.context["counts"]["new_requests"], 1)
+        self.assertEqual(response.context["counts"]["enquiries"], 1)
+        self.assertEqual(response.context["counts"]["pending_projects"], 1)
+        self.assertEqual(response.context["counts"]["active_projects"], 1)
+        self.assertEqual(response.context["counts"]["completed_projects"], 1)
+        self.assertEqual(response.context["counts"]["on_hold_projects"], 1)
+
+    def test_dashboard_requires_staff_with_business_permissions(self):
+        self.client.logout()
+        response = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(response.status_code, 302)
+
+        restricted = get_user_model().objects.create_user(
+            username="restricted-dashboard",
+            email="restricted-dashboard@example.test",
+            password="Secure-test-Restricted-991!",
+            is_staff=True,
+        )
+        self.client.force_login(restricted)
+        response = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(response.status_code, 403)
+
+    def test_accepted_enquiry_converts_only_once(self):
+        enquiry = self.create_enquiry(status=Enquiry.Status.ACCEPTED)
+        url = reverse("dashboard:enquiry-convert", args=(enquiry.pk,))
+
+        first = self.client.post(url)
+        second = self.client.post(url)
+
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(Project.objects.filter(source_enquiry=enquiry).count(), 1)
+        project = Project.objects.get(source_enquiry=enquiry)
+        self.assertEqual(project.status, Project.Status.PENDING)
+        self.assertEqual(project.client.email, enquiry.email)
+
+    def test_admin_can_create_and_edit_clients(self):
+        create = self.client.post(
+            reverse("dashboard:client-add"),
+            {
+                "name": "Managed Customer",
+                "company": "Managed Company",
+                "email": "managed@example.test",
+                "phone": "+91 9876543210",
+                "address": "Test address",
+                "status": Client.Status.ACTIVE,
+                "requirements": "Security review",
+                "history": "Initial history",
+                "notes": "",
+            },
+        )
+        self.assertEqual(create.status_code, 302)
+        client = Client.objects.get(email="managed@example.test")
+
+        edit = self.client.post(
+            reverse("dashboard:client-detail", args=(client.pk,)),
+            {
+                "name": "Managed Customer",
+                "company": "Managed Company",
+                "email": "managed@example.test",
+                "phone": "+91 9876543210",
+                "address": "Updated address",
+                "status": Client.Status.ACTIVE,
+                "requirements": "Updated security review",
+                "history": "Updated history",
+                "notes": "",
+            },
+        )
+        self.assertEqual(edit.status_code, 302)
+        client.refresh_from_db()
+        self.assertEqual(client.requirements, "Updated security review")
+        self.assertEqual(client.history, "Updated history")
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_enquiry_response_is_saved_and_sent(self):
+        enquiry = self.create_enquiry()
+        response = self.client.post(
+            reverse("dashboard:enquiry-detail", args=(enquiry.pk,)),
+            {
+                "status": Enquiry.Status.ACCEPTED,
+                "priority": Enquiry.Priority.HIGH,
+                "admin_response": "We have accepted your request.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        enquiry.refresh_from_db()
+        self.assertEqual(enquiry.status, Enquiry.Status.ACCEPTED)
+        self.assertEqual(enquiry.admin_response, "We have accepted your request.")
+        self.assertIsNotNone(enquiry.responded_at)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [enquiry.email])
+
+    def test_project_status_change_moves_private_document_folder(self):
+        client = Client.objects.create(name="Document Client")
+        project = Project.objects.create(
+            client=client,
+            name="Foldered Project",
+            status=Project.Status.PENDING,
+        )
+        document = ProjectDocument.objects.create(
+            project=project,
+            title="Private PDF",
+            file=SimpleUploadedFile("private.pdf", b"%PDF-test"),
+        )
+        try:
+            self.assertIn("projects/pending/", document.file.name)
+            project.status = Project.Status.COMPLETED
+            project.save(update_fields=["status"])
+            document.refresh_from_db()
+            self.assertIn("projects/completed/", document.file.name)
+        finally:
+            if document.file:
+                document.file.delete(save=False)
+
+    def test_admin_can_create_edit_and_upload_project_records(self):
+        client = Client.objects.create(name="Managed Client")
+        create = self.client.post(
+            reverse("dashboard:project-add"),
+            {
+                "client": client.pk,
+                "name": "Managed Project",
+                "requirements": "Security assessment",
+                "service_category": Project.ServiceCategory.CYBER_SECURITY,
+                "status": Project.Status.PENDING,
+                "progress": 0,
+                "start_date": "",
+                "deadline": "",
+            },
+        )
+        self.assertEqual(create.status_code, 302)
+        project = Project.objects.get(name="Managed Project")
+
+        edit = self.client.post(
+            reverse("dashboard:project-detail", args=(project.pk,)),
+            {
+                "action": "update",
+                "client": client.pk,
+                "name": "Managed Project",
+                "requirements": "Updated security assessment",
+                "service_category": Project.ServiceCategory.CYBER_SECURITY,
+                "status": Project.Status.ACTIVE,
+                "progress": 25,
+                "start_date": "",
+                "deadline": "",
+            },
+        )
+        self.assertEqual(edit.status_code, 302)
+        project.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.ACTIVE)
+        self.assertEqual(project.progress, 25)
+
+        upload = self.client.post(
+            reverse("dashboard:project-detail", args=(project.pk,)),
+            {
+                "action": "upload",
+                "title": "Private scope",
+                "file": SimpleUploadedFile("scope.pdf", b"%PDF-private"),
+            },
+        )
+        self.assertEqual(upload.status_code, 302)
+        document = ProjectDocument.objects.get(project=project)
+        try:
+            self.assertEqual(document.title, "Private scope")
+            self.assertIn("projects/active/", document.file.name)
+        finally:
+            if document.file:
+                document.file.delete(save=False)

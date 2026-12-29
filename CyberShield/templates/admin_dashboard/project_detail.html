@@ -1,0 +1,51 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Project Details</h2>
+        <dl class="details">
+            <dt>Project ID</dt><dd>#{{ project.pk }}</dd>
+            <dt>Project Name</dt><dd>{{ project.name }}</dd>
+            <dt>Client</dt><dd>{{ project.client }}</dd>
+            <dt>Service Type</dt><dd>{{ project.get_service_category_display }}</dd>
+            <dt>Description</dt><dd>{{ project.requirements|default:"—" }}</dd>
+            <dt>Start Date</dt><dd>{{ project.start_date|date:"d M Y"|default:"—" }}</dd>
+            <dt>Deadline</dt><dd>{{ project.deadline|date:"d M Y"|default:"—" }}</dd>
+            <dt>Progress</dt><dd><progress max="100" value="{{ project.progress }}">{{ project.progress }}%</progress> {{ project.progress }}%</dd>
+            <dt>Status</dt><dd><span class="status status-{{ project.status }}">{{ project.get_status_display }}</span></dd>
+        </dl>
+    </section>
+    <section class="panel">
+        {% if can_change %}
+            <h2>Edit Project</h2>
+            <form method="post" class="dashboard-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update">
+                {{ form.as_p }}
+                <button type="submit">Save Project</button>
+            </form>
+        {% endif %}
+    </section>
+</div>
+<section class="panel">
+    <h2>Project Documents</h2>
+    {% if can_add_document %}
+        <form method="post" enctype="multipart/form-data" class="dashboard-form document-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="upload">
+            {{ document_form.as_p }}
+            <button type="submit">Upload Private PDF</button>
+        </form>
+    {% endif %}
+    <ul class="record-list">
+        {% for document in project.documents.all %}
+            <li>
+                {{ document.title }}
+                <a href="{% url 'private-download' kind='project-document' pk=document.pk %}">Download securely</a>
+            </li>
+        {% empty %}
+            <li class="empty">No documents uploaded.</li>
+        {% endfor %}
+    </ul>
+</section>
+{% endblock %}

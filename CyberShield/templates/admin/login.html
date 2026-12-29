@@ -1,0 +1,76 @@
+{% load static i18n %}
+<!doctype html>
+<html lang="{{ LANGUAGE_CODE|default:'en-us' }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Secure Admin Login · Cyber Shield</title>
+    <link rel="stylesheet" href="{% static 'admin_dashboard/login.css' %}">
+</head>
+<body>
+<div class="security-grid" aria-hidden="true"></div>
+<div class="glow glow-one" aria-hidden="true"></div>
+<div class="glow glow-two" aria-hidden="true"></div>
+<main class="login-layout">
+    <section class="login-card">
+        <header class="brand-header">
+            <img src="/logo.svg" alt="Cyber Shield">
+            <div>
+                <p>CYBER SHIELD</p>
+                <span>Secure Administration</span>
+            </div>
+        </header>
+        <div class="login-heading">
+            <span class="secure-badge">Protected access</span>
+            <h1>Welcome back</h1>
+            <p>Sign in to manage Cyber Shield operations.</p>
+        </div>
+
+        {% if form.non_field_errors %}
+            <div class="alert error" role="alert">
+                {% for error in form.non_field_errors %}
+                    <p>{{ error }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="post" action="{{ app_path }}" class="login-form" id="admin-login-form">
+            {% csrf_token %}
+            {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+            <div class="field">
+                <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+                {{ form.username }}
+                {% for error in form.username.errors %}
+                    <span class="field-error">{{ error }}</span>
+                {% endfor %}
+            </div>
+            <div class="field">
+                <div class="label-row">
+                    <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+                    <a href="{% url 'admin_password_reset' %}">Forgot password?</a>
+                </div>
+                <div class="password-wrap">
+                    {{ form.password }}
+                    <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+                </div>
+                {% for error in form.password.errors %}
+                    <span class="field-error">{{ error }}</span>
+                {% endfor %}
+            </div>
+            <button type="submit" class="login-button">
+                <span class="button-label">Sign in securely</span>
+                <span class="button-spinner" aria-hidden="true"></span>
+            </button>
+        </form>
+        <footer>
+            <span class="status-dot"></span>
+            <span>Encrypted session · Authorized personnel only</span>
+        </footer>
+    </section>
+</main>
+<script src="{% static 'admin_dashboard/login.js' %}?v=2" defer></script>
+</body>
+</html>

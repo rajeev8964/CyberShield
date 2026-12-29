@@ -1,0 +1,11 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="panel form-panel">
+    <h2>{{ section_title }}</h2>
+    <form method="post" class="dashboard-form">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Save Project</button>
+    </form>
+</section>
+{% endblock %}

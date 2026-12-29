@@ -1,0 +1,40 @@
+from django.urls import path
+
+from .dashboard_views import (
+    client_form,
+    client_list,
+    convert_enquiry_to_project,
+    dashboard,
+    enquiry_detail,
+    enquiry_list,
+    project_create,
+    project_detail,
+    project_list,
+    settings_view,
+)
+
+
+app_name = "dashboard"
+
+urlpatterns = [
+    path("", dashboard, name="index"),
+    path("clients/", client_list, name="client-list"),
+    path("clients/add/", client_form, name="client-add"),
+    path("clients/<int:pk>/", client_form, name="client-detail"),
+    path("clients/<str:status_filter>/", client_list, name="client-list-status"),
+    path("requests/", enquiry_list, {"new_only": True}, name="request-list"),
+    path("requests/<str:folder>/", enquiry_list, name="request-list-folder"),
+    path("enquiries/", enquiry_list, name="enquiry-list"),
+    path("enquiries/<int:pk>/", enquiry_detail, name="enquiry-detail"),
+    path(
+        "enquiries/<int:pk>/convert/",
+        convert_enquiry_to_project,
+        name="enquiry-convert",
+    ),
+    path("enquiries/<str:folder>/", enquiry_list, name="enquiry-list-folder"),
+    path("projects/", project_list, name="project-list"),
+    path("projects/add/", project_create, name="project-add"),
+    path("projects/<str:status_filter>/", project_list, name="project-list-status"),
+    path("projects/detail/<int:pk>/", project_detail, name="project-detail"),
+    path("settings/", settings_view, name="settings"),
+]

@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Enquiry
+from .models import Client, Enquiry, Project, ProjectDocument
 
 
 class ContactEnquiryForm(forms.Form):
@@ -42,3 +42,60 @@ class ContactEnquiryForm(forms.Form):
             elif preferred_time <= timezone.localtime():
                 self.add_error("preferredTime", "Choose a future date and time.")
         return cleaned
+
+
+class ClientDashboardForm(forms.ModelForm):
+    class Meta:
+        model = Client
+        fields = (
+            "name",
+            "company",
+            "email",
+            "phone",
+            "address",
+            "status",
+            "requirements",
+            "history",
+            "notes",
+        )
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "requirements": forms.Textarea(attrs={"rows": 4}),
+            "history": forms.Textarea(attrs={"rows": 4}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class EnquiryDashboardForm(forms.ModelForm):
+    class Meta:
+        model = Enquiry
+        fields = ("status", "priority", "admin_response")
+        widgets = {
+            "admin_response": forms.Textarea(attrs={"rows": 5}),
+        }
+
+
+class ProjectDashboardForm(forms.ModelForm):
+    class Meta:
+        model = Project
+        fields = (
+            "client",
+            "name",
+            "requirements",
+            "service_category",
+            "status",
+            "progress",
+            "start_date",
+            "deadline",
+        )
+        widgets = {
+            "requirements": forms.Textarea(attrs={"rows": 5}),
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "deadline": forms.DateInput(attrs={"type": "date"}),
+        }
+
+
+class ProjectDocumentDashboardForm(forms.ModelForm):
+    class Meta:
+        model = ProjectDocument
+        fields = ("title", "file")

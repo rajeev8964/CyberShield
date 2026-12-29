@@ -1,0 +1,102 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ section_title }} · Cyber Shield Admin</title>
+    <link rel="stylesheet" href="{% static 'admin_dashboard/dashboard.css' %}">
+</head>
+<body data-theme="dark">
+<div class="page-loader" aria-hidden="true"><span></span></div>
+<div class="dashboard-shell">
+    <aside class="sidebar" id="admin-sidebar">
+        <div class="brand">
+            <img src="/logo.svg" alt="Cyber Shield">
+            <div>
+                <strong>Cyber Shield</strong>
+                <small>Administration</small>
+            </div>
+        </div>
+        <nav aria-label="Admin navigation">
+            <a href="{% url 'admin:index' %}" class="{% if request.resolver_match.url_name == 'index' %}active{% endif %}">
+                <span>Dashboard</span>
+            </a>
+            <details open>
+                <summary>Clients</summary>
+                <a href="{% url 'dashboard:client-list' %}">All Clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'active' %}">Active Clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'inactive' %}">Inactive Clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'archived' %}">Archived Clients</a>
+            </details>
+            <details open>
+                <summary>Requests</summary>
+                <a href="{% url 'dashboard:request-list' %}">New Requests</a>
+                <a href="{% url 'dashboard:request-list-folder' 'accepted' %}">Accepted Requests</a>
+                <a href="{% url 'dashboard:request-list-folder' 'rejected' %}">Rejected Requests</a>
+            </details>
+            <details open>
+                <summary>Enquiries</summary>
+                <a href="{% url 'dashboard:enquiry-list' %}">All Enquiries</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'new' %}">New Enquiries</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'pending' %}">Pending Enquiries</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'resolved' %}">Resolved Enquiries</a>
+            </details>
+            <details open>
+                <summary>Projects</summary>
+                <a href="{% url 'dashboard:project-list' %}">All Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'pending' %}">Pending Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'active' %}">Active Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'in_progress' %}">In Progress Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'under_review' %}">Under Review Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'completed' %}">Completed Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'on_hold' %}">On Hold Projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'cancelled' %}">Cancelled Projects</a>
+            </details>
+            <a href="{% url 'dashboard:settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
+                <span>Settings</span>
+            </a>
+        </nav>
+        <form method="post" action="{% url 'admin:logout' %}" class="logout-form">
+            {% csrf_token %}
+            <button type="submit">Logout</button>
+        </form>
+    </aside>
+    <div class="dashboard-main">
+        <header class="topbar">
+            <button class="sidebar-toggle" type="button" aria-controls="admin-sidebar" aria-expanded="true" aria-label="Collapse sidebar">☰</button>
+            <div>
+                <p>Cyber Shield Control Center · Business administration · Site administration</p>
+                <h1>{{ section_title }}</h1>
+            </div>
+            <button class="theme-toggle" type="button" aria-label="Switch color theme">Light mode</button>
+            <div class="admin-user">
+                <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+                <small>Administrator</small>
+            </div>
+            {% if perms.auth.view_user or perms.auth.view_group %}
+                <div class="admin-system-links">
+                    {% if perms.auth.view_user %}
+                        <a href="{% url 'admin:auth_user_changelist' %}">Users</a>
+                    {% endif %}
+                    {% if perms.auth.view_group %}
+                        <a href="{% url 'admin:auth_group_changelist' %}">Groups</a>
+                    {% endif %}
+                </div>
+            {% endif %}
+        </header>
+        <main>
+            {% if messages %}
+                <div class="messages">
+                    {% for message in messages %}
+                        <div class="message {{ message.tags }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+<script src="{% static 'admin_dashboard/dashboard.js' %}" defer></script>
+</body>
+</html>

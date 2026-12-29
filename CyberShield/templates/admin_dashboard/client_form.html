@@ -1,0 +1,28 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="panel-grid">
+    <section class="panel">
+        <h2>{{ section_title }}</h2>
+        <form method="post" class="dashboard-form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit">Save Client</button>
+        </form>
+    </section>
+    {% if client %}
+        <section class="panel">
+            <h2>Associated Projects</h2>
+            <ul class="record-list">
+                {% for project in associated_projects %}
+                    <li>
+                        <a href="{% url 'dashboard:project-detail' project.pk %}">{{ project.name }}</a>
+                        <span class="status status-{{ project.status }}">{{ project.get_status_display }}</span>
+                    </li>
+                {% empty %}
+                    <li class="empty">No associated projects.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}

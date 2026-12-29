@@ -23,6 +23,12 @@ def private_pdf_path(instance, filename):
     return f"{timezone.now():%Y/%m}/{uuid.uuid4().hex}.pdf"
 
 
+def project_document_path(instance, filename):
+    status = instance.project.status
+    project_id = instance.project_id
+    return f"projects/{status}/{project_id}/{uuid.uuid4().hex}.pdf"
+
+
 def profile_picture_path(instance, filename):
     return f"profiles/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.upload"
 
@@ -116,6 +122,8 @@ class Client(models.Model):
     phone = models.CharField(max_length=32, blank=True)
     address = models.TextField(blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PROSPECT)
+    requirements = models.TextField(blank=True)
+    history = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -180,6 +188,8 @@ class Enquiry(models.Model):
     assigned_to = models.ForeignKey(
         Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="enquiries"
     )
+    admin_response = models.TextField(blank=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -271,6 +281,13 @@ class Project(models.Model):
         URGENT = "urgent", "Urgent"
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="projects")
+    source_enquiry = models.OneToOneField(
+        Enquiry,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="project",
+    )
     name = models.CharField(max_length=180)
     requirements = models.TextField(blank=True)
     service_category = models.CharField(
@@ -308,6 +325,24 @@ class Project(models.Model):
     class Meta:
         ordering = ["deadline", "name"]
 
+    def save(self, *args, **kwargs):
+        previous_status = None
+        update_fields = kwargs.get("update_fields")
+        if self.pk:
+            previous_status = (
+                type(self).objects.filter(pk=self.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
+        super().save(*args, **kwargs)
+        if (
+            previous_status
+            and previous_status != self.status
+            and (update_fields is None or "status" in update_fields)
+        ):
+            for document in self.documents.all():
+                document.move_to_status_folder()
+
     def __str__(self):
         return self.name
 
@@ -344,7 +379,7 @@ class ProjectDocument(models.Model):
     title = models.CharField(max_length=160)
     file = models.FileField(
         storage=private_storage,
-        upload_to=private_pdf_path,
+        upload_to=project_document_path,
         validators=[validate_private_pdf],
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
@@ -354,6 +389,19 @@ class ProjectDocument(models.Model):
 
     def __str__(self):
         return f"{self.project}: {self.title}"
+
+    def move_to_status_folder(self):
+        old_name = self.file.name
+        if not old_name:
+            return
+        new_name = project_document_path(self, old_name.rsplit("/", 1)[-1])
+        if old_name == new_name:
+            return
+        with self.file.open("rb") as source:
+            saved_name = self.file.storage.save(new_name, source)
+        self.file.name = saved_name
+        self.save(update_fields=["file"])
+        self.file.storage.delete(old_name)
 
 
 class Invoice(models.Model):

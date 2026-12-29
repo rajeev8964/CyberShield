@@ -14,6 +14,7 @@ from admin_security.views import (
     AdminPasswordResetDoneView,
     AdminPasswordResetView,
 )
+from business.dashboard_views import admin_index
 from business.views import private_file_download
 
 SITE_FILES = {
@@ -106,6 +107,8 @@ urlpatterns = [
         name="private-download",
     ),
     path("api/", include("business.urls")),
+    path("admin/dashboard/", include("business.dashboard_urls")),
+    path("admin/", admin_index),
     path("admin/", admin.site.urls),
     path("", serve_site_file, {"filename": "index.html"}, name="home"),
     path("contact/", serve_site_file, {"filename": "contact.html"}, name="contact"),

@@ -36,6 +36,10 @@ from .models import (
     TicketReply,
 )
 
+from admin_security.forms import AdminAuthenticationForm
+
+admin.site.login_form = AdminAuthenticationForm
+
 
 def _csv_value(value):
     value = "" if value is None else str(value)

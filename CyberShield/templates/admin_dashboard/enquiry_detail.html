@@ -1,0 +1,41 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Customer Details</h2>
+        <dl class="details">
+            <dt>Reference</dt><dd>{{ enquiry.reference }}</dd>
+            <dt>Customer</dt><dd>{{ enquiry.full_name }}</dd>
+            <dt>Email</dt><dd>{{ enquiry.email }}</dd>
+            <dt>Phone</dt><dd>{{ enquiry.phone }}</dd>
+            <dt>Company</dt><dd>{{ enquiry.company|default:"—" }}</dd>
+            <dt>Requested Service</dt><dd>{{ enquiry.service }}</dd>
+            <dt>Subject</dt><dd>{{ enquiry.subject }}</dd>
+            <dt>Message</dt><dd>{{ enquiry.message }}</dd>
+            <dt>Submitted</dt><dd>{{ enquiry.created_at|date:"d M Y H:i" }}</dd>
+            <dt>Status</dt><dd><span class="status status-{{ enquiry.status }}">{{ enquiry.get_status_display }}</span></dd>
+        </dl>
+    </section>
+    <section class="panel">
+        {% if can_change %}
+            <h2>Review and Respond</h2>
+            <form method="post" class="dashboard-form">
+                {% csrf_token %}
+                {{ form.as_p }}
+                <button type="submit">Save Response</button>
+            </form>
+        {% else %}
+            <h2>Admin Response</h2>
+            <p>{{ enquiry.admin_response|default:"No response has been recorded." }}</p>
+        {% endif %}
+        {% if existing_project %}
+            <a class="button" href="{% url 'dashboard:project-detail' existing_project.pk %}">Open Associated Project</a>
+        {% elif enquiry.status == 'accepted' and can_add_project %}
+            <form method="post" action="{% url 'dashboard:enquiry-convert' enquiry.pk %}">
+                {% csrf_token %}
+                <button type="submit">Convert Accepted Request to Project</button>
+            </form>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

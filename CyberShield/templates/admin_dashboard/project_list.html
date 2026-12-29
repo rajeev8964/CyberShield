@@ -1,0 +1,46 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="toolbar">
+    <form method="get" class="filter-form">
+        <input type="search" name="search" value="{{ search }}" placeholder="Search projects">
+        {% if not status_filter %}
+            <select name="status">
+                <option value="">All statuses</option>
+                {% for value, label in status_choices %}
+                    <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        {% endif %}
+        <select name="sort" aria-label="Sort projects">
+            <option value="">Deadline</option>
+            <option value="name" {% if sort == 'name' %}selected{% endif %}>Name</option>
+            <option value="progress" {% if sort == 'progress' %}selected{% endif %}>Progress</option>
+            <option value="status" {% if sort == 'status' %}selected{% endif %}>Status</option>
+        </select>
+        <button type="submit">Filter</button>
+    </form>
+    <a class="button" href="{% url 'dashboard:project-add' %}">Add Project</a>
+</div>
+<section class="panel">
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Project ID</th><th>Project</th><th>Client</th><th>Service</th><th>Deadline</th><th>Progress</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for project in projects %}
+                <tr>
+                    <td>#{{ project.pk }}</td>
+                    <td><a href="{% url 'dashboard:project-detail' project.pk %}">{{ project.name }}</a></td>
+                    <td>{{ project.client }}</td>
+                    <td>{{ project.get_service_category_display }}</td>
+                    <td>{{ project.deadline|date:"d M Y"|default:"—" }}</td>
+                    <td><progress max="100" value="{{ project.progress }}">{{ project.progress }}%</progress><small>{{ project.progress }}%</small></td>
+                    <td><span class="status status-{{ project.status }}">{{ project.get_status_display }}</span></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="7" class="empty">No projects match this filter.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
