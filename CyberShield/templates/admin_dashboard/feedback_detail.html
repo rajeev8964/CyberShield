@@ -1,0 +1,39 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Client Details</h2>
+        <dl class="details">
+            <dt>Client Name</dt><dd>{{ feedback.client_name }}</dd>
+            <dt>Email</dt><dd>{{ feedback.email }}</dd>
+            <dt>Company</dt><dd>{{ feedback.company|default:"—" }}</dd>
+            <dt>Service Used</dt><dd>{{ feedback.service }}</dd>
+            <dt>Project Reference</dt><dd>{{ feedback.project_reference|default:"—" }}</dd>
+            <dt>Overall Rating</dt><dd>{{ feedback.rating }}/5</dd>
+            <dt>Feedback</dt><dd>{{ feedback.feedback }}</dd>
+            <dt>Consent to Publish</dt><dd>{{ feedback.consent|yesno:"Yes,No" }}</dd>
+            <dt>Submitted</dt><dd>{{ feedback.created_at|date:"d M Y H:i" }}</dd>
+            <dt>Status</dt><dd><span class="status status-{{ feedback.status }}">{{ feedback.get_status_display }}</span></dd>
+            <dt>Verified</dt><dd>{{ feedback.verified|yesno:"Yes,No" }}</dd>
+            <dt>Reviewed By</dt><dd>{% if feedback.reviewed_by %}{{ feedback.reviewed_by.get_full_name|default:feedback.reviewed_by.username }}{% else %}—{% endif %}</dd>
+            <dt>Reviewed At</dt><dd>{{ feedback.reviewed_at|date:"d M Y H:i"|default:"—" }}</dd>
+        </dl>
+    </section>
+    <section class="panel">
+        {% if can_change %}
+            <h2>Review and Approval</h2>
+            <p>Set Verified only after confirming that this is genuine client feedback. Approved status publishes the submission only when consent is present and verification is complete.</p>
+            <form method="post" class="dashboard-form">
+                {% csrf_token %}
+                {{ form.as_p }}
+                <button type="submit">Save Review</button>
+            </form>
+        {% else %}
+            <h2>Review</h2>
+            <p>Status: {{ feedback.get_status_display }}</p>
+            <p>Verified: {{ feedback.verified|yesno:"Yes,No" }}</p>
+            <p>Admin notes: {{ feedback.admin_notes|default:"No notes recorded." }}</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

@@ -18,9 +18,10 @@ from django.views.decorators.http import require_GET, require_POST
 
 from admin_security.views import email_delivery_state
 
-from .forms import ContactEnquiryForm
+from .forms import ClientFeedbackForm, ContactEnquiryForm
 from .models import (
     CallbackRequest,
+    ClientFeedback,
     Enquiry,
     InternshipApplication,
     MeetingRequest,
@@ -56,6 +57,15 @@ def _client_key(request):
     return hmac.new(
         settings.SECRET_KEY.encode("utf-8"),
         f"public-contact\0{address}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _feedback_client_key(request):
+    address = request.META.get("REMOTE_ADDR", "")
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        f"public-feedback\0{address}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
 
@@ -206,6 +216,86 @@ def submit_contact_enquiry(request):
         },
         status=201,
     )
+
+
+@require_POST
+def submit_client_feedback(request):
+    if request.content_type == "application/json":
+        try:
+            payload = json.loads(request.body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JsonResponse({"error": "Invalid request body."}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "Invalid request body."}, status=400)
+    else:
+        payload = request.POST
+
+    form = ClientFeedbackForm(payload)
+    if not form.is_valid():
+        return JsonResponse({"errors": form.errors.get_json_data()}, status=400)
+
+    values = form.cleaned_data
+    duplicate = ClientFeedback.objects.filter(
+        idempotency_key=values["idempotency_key"]
+    ).first()
+    if duplicate:
+        return JsonResponse({"saved": True, "duplicate": True}, status=200)
+
+    limited, retry_after = _rate_limited(_feedback_client_key(request), timezone.now())
+    if limited:
+        response = JsonResponse(
+            {"error": "Too many feedback submissions from this connection. Please try again later."},
+            status=429,
+        )
+        response["Retry-After"] = str(retry_after)
+        return response
+
+    feedback = ClientFeedback(
+        idempotency_key=values["idempotency_key"],
+        client_name=values["client_name"].strip(),
+        email=values["email"].strip(),
+        company=values["company"].strip(),
+        service=values["service"].strip(),
+        project_reference=values["project_reference"].strip(),
+        rating=int(values["rating"]),
+        feedback=values["feedback"].strip(),
+        consent=values["consent"],
+    )
+    try:
+        with transaction.atomic():
+            feedback.full_clean()
+            feedback.save()
+    except IntegrityError:
+        duplicate = ClientFeedback.objects.filter(
+            idempotency_key=values["idempotency_key"]
+        ).first()
+        if duplicate:
+            return JsonResponse({"saved": True, "duplicate": True}, status=200)
+        logger.exception("Could not save feedback after an integrity error")
+        return JsonResponse({"error": "Unable to save feedback. Please retry."}, status=500)
+    except (DatabaseError, ValidationError):
+        logger.exception("Could not save feedback")
+        return JsonResponse({"error": "Unable to save feedback. Please retry."}, status=500)
+    return JsonResponse({"saved": True}, status=201)
+
+
+@require_GET
+def published_client_feedback(request):
+    feedback = ClientFeedback.objects.filter(
+        status=ClientFeedback.Status.APPROVED,
+        verified=True,
+        consent=True,
+    ).values(
+        "client_name",
+        "company",
+        "service",
+        "rating",
+        "feedback",
+        "project_reference",
+        "reviewed_at",
+        "created_at",
+    )
+    return JsonResponse({"feedback": list(feedback)})
 
 
 @staff_member_required(login_url=settings.LOGIN_URL)

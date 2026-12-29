@@ -42,6 +42,15 @@
                 <a href="{% url 'dashboard:enquiry-list-folder' 'pending' %}">Pending Enquiries</a>
                 <a href="{% url 'dashboard:enquiry-list-folder' 'resolved' %}">Resolved Enquiries</a>
             </details>
+            {% if perms.business.view_clientfeedback %}
+            <details open>
+                <summary>Client Feedback</summary>
+                <a href="{% url 'dashboard:feedback-list' %}">All Feedback</a>
+                <a href="{% url 'dashboard:feedback-list-status' 'pending' %}">Pending</a>
+                <a href="{% url 'dashboard:feedback-list-status' 'approved' %}">Approved</a>
+                <a href="{% url 'dashboard:feedback-list-status' 'rejected' %}">Rejected</a>
+            </details>
+            {% endif %}
             <details open>
                 <summary>Projects</summary>
                 <a href="{% url 'dashboard:project-list' %}">All Projects</a>

@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Client, Enquiry, Project, ProjectDocument
+from .models import Client, ClientFeedback, Enquiry, Project, ProjectDocument
 
 
 class ContactEnquiryForm(forms.Form):
@@ -44,6 +44,25 @@ class ContactEnquiryForm(forms.Form):
         return cleaned
 
 
+class ClientFeedbackForm(forms.Form):
+    idempotency_key = forms.UUIDField()
+    client_name = forms.CharField(max_length=80)
+    email = forms.EmailField(max_length=120)
+    company = forms.CharField(max_length=120, required=False)
+    service = forms.CharField(max_length=120)
+    project_reference = forms.CharField(max_length=80, required=False)
+    rating = forms.ChoiceField(choices=[(str(i), f"{i} star") for i in range(1, 6)])
+    feedback = forms.CharField(max_length=1500)
+    consent = forms.BooleanField(required=True)
+    website_url = forms.CharField(max_length=200, required=False)
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("website_url"):
+            raise forms.ValidationError("Unable to process this submission.")
+        return cleaned
+
+
 class ClientDashboardForm(forms.ModelForm):
     class Meta:
         model = Client
@@ -73,6 +92,26 @@ class EnquiryDashboardForm(forms.ModelForm):
         widgets = {
             "admin_response": forms.Textarea(attrs={"rows": 5}),
         }
+
+
+class ClientFeedbackDashboardForm(forms.ModelForm):
+    class Meta:
+        model = ClientFeedback
+        fields = ("status", "verified", "admin_notes")
+        widgets = {
+            "admin_notes": forms.Textarea(attrs={"rows": 5}),
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("status") == ClientFeedback.Status.APPROVED
+            and (not cleaned.get("verified") or not self.instance.consent)
+        ):
+            raise forms.ValidationError(
+                "Approved feedback requires explicit consent and admin verification."
+            )
+        return cleaned
 
 
 class ProjectDashboardForm(forms.ModelForm):

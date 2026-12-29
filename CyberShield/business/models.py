@@ -135,6 +135,54 @@ class Client(models.Model):
         return self.company or self.name
 
 
+class ClientFeedback(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    idempotency_key = models.UUIDField(unique=True, null=True, blank=True)
+    client_name = models.CharField(max_length=80)
+    email = models.EmailField(max_length=120)
+    company = models.CharField(max_length=120, blank=True)
+    service = models.CharField(max_length=120)
+    project_reference = models.CharField(max_length=80, blank=True)
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
+    feedback = models.TextField(max_length=1500)
+    consent = models.BooleanField(default=False)
+    verified = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    admin_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_client_feedback",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if self.status == self.Status.APPROVED and (not self.consent or not self.verified):
+            raise ValidationError(
+                "Approved feedback requires explicit consent and admin verification."
+            )
+
+    def __str__(self):
+        return f"{self.client_name} · {self.rating}/5"
+
+
 class Enquiry(models.Model):
     class RequestType(models.TextChoices):
         GENERAL = "general", "General enquiry"

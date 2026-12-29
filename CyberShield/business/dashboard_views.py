@@ -15,12 +15,13 @@ from django.views.decorators.http import require_POST
 from admin_security.email_backend import EmailDeliveryError
 
 from .forms import (
+    ClientFeedbackDashboardForm,
     ClientDashboardForm,
     EnquiryDashboardForm,
     ProjectDashboardForm,
     ProjectDocumentDashboardForm,
 )
-from .models import Client, Enquiry, Project
+from .models import Client, ClientFeedback, Enquiry, Project
 
 
 def _dashboard_permissions(view):
@@ -55,9 +56,13 @@ def _dashboard_context():
             "on_hold_projects": Project.objects.filter(
                 status=Project.Status.ON_HOLD
             ).count(),
+            "pending_feedback": ClientFeedback.objects.filter(
+                status=ClientFeedback.Status.PENDING
+            ).count(),
         },
         "recent_enquiries": Enquiry.objects.select_related("client")[:8],
         "recent_projects": Project.objects.select_related("client")[:8],
+        "recent_feedback": ClientFeedback.objects.select_related("reviewed_by")[:8],
     }
 
 
@@ -265,6 +270,68 @@ def enquiry_detail(request, pk):
         "existing_project": getattr(enquiry, "project", None),
     }
     return render(request, "admin_dashboard/enquiry_detail.html", context)
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@permission_required("business.view_clientfeedback", raise_exception=True)
+def feedback_list(request, status_filter=None):
+    search = request.GET.get("search", "").strip()
+    status_filter = status_filter or request.GET.get("status", "").strip()
+    feedback = ClientFeedback.objects.select_related("reviewed_by")
+    if status_filter in ClientFeedback.Status.values:
+        feedback = feedback.filter(status=status_filter)
+    if search:
+        feedback = feedback.filter(
+            Q(client_name__icontains=search)
+            | Q(email__icontains=search)
+            | Q(company__icontains=search)
+            | Q(service__icontains=search)
+            | Q(project_reference__icontains=search)
+            | Q(feedback__icontains=search)
+        )
+    feedback = feedback.order_by("-created_at")
+    context = {
+        "section_title": "Client Feedback",
+        "feedback": feedback,
+        "status_choices": ClientFeedback.Status.choices,
+        "status_filter": status_filter,
+        "search": search,
+    }
+    return render(request, "admin_dashboard/feedback_list.html", context)
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@permission_required("business.view_clientfeedback", raise_exception=True)
+def feedback_detail(request, pk):
+    feedback = get_object_or_404(ClientFeedback.objects.select_related("reviewed_by"), pk=pk)
+    can_change = request.user.has_perm("business.change_clientfeedback")
+    forbidden = _forbidden_if_missing(request, "business.change_clientfeedback")
+    if request.method == "POST" and forbidden:
+        return forbidden
+    if request.method == "POST":
+        previous_status = feedback.status
+        previous_verified = feedback.verified
+        form = ClientFeedbackDashboardForm(request.POST, instance=feedback)
+        if form.is_valid():
+            feedback = form.save(commit=False)
+            if (
+                feedback.status != previous_status
+                or feedback.verified != previous_verified
+            ):
+                feedback.reviewed_by = request.user
+                feedback.reviewed_at = timezone.now()
+            feedback.save()
+            messages.success(request, "Client feedback review saved.")
+            return redirect("dashboard:feedback-detail", pk=feedback.pk)
+    else:
+        form = ClientFeedbackDashboardForm(instance=feedback)
+    context = {
+        "section_title": f"Feedback · {feedback.client_name}",
+        "feedback": feedback,
+        "form": form,
+        "can_change": can_change,
+    }
+    return render(request, "admin_dashboard/feedback_detail.html", context)
 
 
 @staff_member_required(login_url=settings.LOGIN_URL)

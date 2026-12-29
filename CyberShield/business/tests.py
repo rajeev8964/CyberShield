@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from .models import (
     Client,
+    ClientFeedback,
     Enquiry,
     MeetingRequest,
     Project,
@@ -278,6 +279,97 @@ class RemovedDashboardRouteTests(TestCase):
         self.assertNotContains(response, "Business overview")
 
 
+class ClientFeedbackTests(TestCase):
+    def setUp(self):
+        self.client = TestClient(enforce_csrf_checks=True)
+        csrf = self.client.get("/api/csrf/")
+        self.csrf_token = csrf.json()["csrfToken"]
+
+    def submit(self, **overrides):
+        values = {
+            "idempotency_key": str(uuid.uuid4()),
+            "client_name": "Verified Customer",
+            "email": "private-client@example.test",
+            "company": "Example Company",
+            "service": "Website Development",
+            "project_reference": "CS-TEST-001",
+            "rating": "5",
+            "feedback": "Cyber Shield delivered a responsive and professional website.",
+            "consent": "on",
+            "website_url": "",
+        }
+        values.update(overrides)
+        return self.client.post(
+            "/api/feedback/",
+            values,
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+        )
+
+    def test_feedback_submission_is_saved_and_idempotent(self):
+        key = str(uuid.uuid4())
+        first = self.submit(idempotency_key=key)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(ClientFeedback.objects.count(), 1)
+        feedback = ClientFeedback.objects.get()
+        self.assertEqual(feedback.status, ClientFeedback.Status.PENDING)
+        self.assertTrue(feedback.consent)
+
+        duplicate = self.submit(idempotency_key=key)
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertTrue(duplicate.json()["duplicate"])
+        self.assertEqual(ClientFeedback.objects.count(), 1)
+
+    def test_feedback_submission_requires_csrf_and_honeypot(self):
+        response = TestClient(enforce_csrf_checks=True).post(
+            "/api/feedback/",
+            {"client_name": "No CSRF"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+        response = self.submit(website_url="https://spam.example")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(ClientFeedback.objects.exists())
+
+    def test_published_feedback_requires_approved_verified_consent(self):
+        approved = ClientFeedback.objects.create(
+            client_name="Approved Customer",
+            email="approved-private@example.test",
+            company="Approved Company",
+            service="Website Development",
+            rating=5,
+            feedback="A genuine approved review.",
+            consent=True,
+            verified=True,
+            status=ClientFeedback.Status.APPROVED,
+        )
+        ClientFeedback.objects.create(
+            client_name="Pending Customer",
+            email="pending-private@example.test",
+            service="Website Development",
+            rating=4,
+            feedback="Not published yet.",
+            consent=True,
+            status=ClientFeedback.Status.PENDING,
+        )
+        ClientFeedback.objects.create(
+            client_name="Unverified Customer",
+            email="unverified-private@example.test",
+            service="Website Development",
+            rating=3,
+            feedback="Not verified.",
+            consent=True,
+            verified=False,
+            status=ClientFeedback.Status.APPROVED,
+        )
+
+        response = self.client.get("/api/feedback/published/")
+        self.assertEqual(response.status_code, 200)
+        feedback = response.json()["feedback"]
+        self.assertEqual(len(feedback), 1)
+        self.assertEqual(feedback[0]["client_name"], approved.client_name)
+        self.assertNotIn("email", feedback[0])
+
+
 class AdminDashboardTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_superuser(
@@ -335,6 +427,44 @@ class AdminDashboardTests(TestCase):
         self.assertEqual(response.context["counts"]["active_projects"], 1)
         self.assertEqual(response.context["counts"]["completed_projects"], 1)
         self.assertEqual(response.context["counts"]["on_hold_projects"], 1)
+
+    def test_feedback_approval_requires_verification_and_consent(self):
+        feedback = ClientFeedback.objects.create(
+            client_name="Approval Customer",
+            email="approval@example.test",
+            service="Website Development",
+            rating=5,
+            feedback="A real client review.",
+            consent=True,
+        )
+        url = reverse("dashboard:feedback-detail", args=(feedback.pk,))
+
+        response = self.client.post(
+            url,
+            {
+                "status": ClientFeedback.Status.APPROVED,
+                "verified": "",
+                "admin_notes": "Verification incomplete.",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        feedback.refresh_from_db()
+        self.assertEqual(feedback.status, ClientFeedback.Status.PENDING)
+
+        response = self.client.post(
+            url,
+            {
+                "status": ClientFeedback.Status.APPROVED,
+                "verified": "on",
+                "admin_notes": "Confirmed directly with the client.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        feedback.refresh_from_db()
+        self.assertEqual(feedback.status, ClientFeedback.Status.APPROVED)
+        self.assertTrue(feedback.verified)
+        self.assertEqual(feedback.reviewed_by, self.admin)
+        self.assertIsNotNone(feedback.reviewed_at)
 
     def test_dashboard_requires_staff_with_business_permissions(self):
         self.client.logout()
