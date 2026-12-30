@@ -23,6 +23,7 @@ SITE_FILES = {
     "logo.svg": "logo.svg",
     "shield.png": "shield.png",
     "rajeev-rathour.png": "rajeev-rathour.png",
+    "vinit-jatola-profile.webp": "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp": "vaibhav-shukla-profile.webp",
 }
 
@@ -30,6 +31,7 @@ IMAGE_FILES = {
     "logo.svg",
     "shield.png",
     "rajeev-rathour.png",
+    "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp",
 }
 
@@ -43,7 +45,7 @@ def serve_site_file(request, filename):
 
     content_type = (
         "image/webp"
-        if filename == "vaibhav-shukla-profile.webp"
+        if filename in {"vinit-jatola-profile.webp", "vaibhav-shukla-profile.webp"}
         else None
     )
     response = FileResponse(file_path.open("rb"), content_type=content_type)
