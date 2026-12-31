@@ -1,0 +1,41 @@
+{% extends "registration/auth_base.html" %}
+
+{% block title %}Verify Recovery Email | Cyber Shield{% endblock %}
+
+{% block card_content %}
+<header class="auth-heading">
+  <div class="auth-emblem" aria-hidden="true">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8">
+      <rect x="5" y="11" width="38" height="27" rx="4"></rect>
+      <path d="m7 14 17 13 17-13"></path>
+      <path d="m32 34 4 4 8-9"></path>
+    </svg>
+    <span class="scanline"></span>
+  </div>
+  <p class="auth-kicker">Secure account recovery</p>
+  {% if state == "ready" %}
+  <h1>Verify Recovery Email</h1>
+  <p class="auth-subtitle">Confirm that you control this address before it can receive administrator password reset links.</p>
+  {% elif state == "verified" %}
+  <h1>Email Verified</h1>
+  <p class="auth-subtitle">This address is verified for administrator password recovery.</p>
+  {% else %}
+  <h1>Verification Link Unavailable</h1>
+  <p class="auth-subtitle">This link is invalid, expired, or no longer applies to the account. Request a new verification email from an authorized administrator.</p>
+  {% endif %}
+</header>
+
+{% if state == "ready" %}
+<form class="auth-form" method="post">
+  {% csrf_token %}
+  <button class="primary-button" type="submit">Confirm Email Ownership</button>
+</form>
+{% elif state == "verified" %}
+<div class="auth-notice success" role="status">Password recovery can now be requested for this verified address.</div>
+{% endif %}
+
+<div class="auth-bottom">
+  <a class="back-link" href="{% url 'admin_password_reset' %}">Password Recovery</a>
+  <a class="back-link" href="{% url 'admin:login' %}">Back to Login</a>
+</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+Cyber Shield admin recovery email verification
+
+A request was made to use this address for Cyber Shield administrator password recovery.
+
+Verify ownership with this single-use link:
+{{ verification_url }}
+
+The link expires in {{ timeout_minutes }} minutes. Recovery remains disabled until you confirm.
+If you did not request verification, ignore this email.
+
+For help, contact Cyber Shield at {{ support_email }}.

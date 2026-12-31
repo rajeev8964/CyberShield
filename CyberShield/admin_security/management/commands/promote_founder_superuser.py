@@ -3,10 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from business.models import AdminActivity
-
-
-FOUNDER_EMAIL = "rriscrazy@gmail.com"
-FOUNDER_NAME = "Rajeev Rathour"
+from admin_security.founder_identity import FOUNDER_EMAIL, FOUNDER_NAME
 
 
 class Command(BaseCommand):

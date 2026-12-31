@@ -3,6 +3,24 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
+class AdminRecoveryEmail(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="admin_recovery_email",
+    )
+    email = models.EmailField()
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    def is_verified_for(self, user):
+        return bool(
+            self.verified_at
+            and self.email
+            and user.email
+            and self.email.casefold() == user.email.casefold()
+        )
+
+
 class AdminLoginThrottle(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     failures = models.PositiveSmallIntegerField(default=0)

@@ -27,7 +27,7 @@ RESET_LOCKOUT = timedelta(minutes=15)
 def email_delivery_state():
     backend = settings.EMAIL_BACKEND.lower()
     if backend.endswith(".console.emailbackend"):
-        return "console" if settings.DEBUG else "pending"
+        return "pending"
 
     if backend.endswith(".resendemailbackend"):
         return (

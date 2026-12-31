@@ -168,10 +168,16 @@ class PasswordResetDeliveryError(RuntimeError):
 
 class AdminPasswordResetForm(PasswordResetForm):
     def get_users(self, email):
-        return (
-            user for user in super().get_users(email)
-            if user.is_staff
-        )
+        for user in super().get_users(email):
+            if not user.is_staff:
+                continue
+            recovery_email = getattr(user, "admin_recovery_email", None)
+            if (
+                recovery_email
+                and recovery_email.is_verified_for(user)
+                and user.email.casefold() == email.casefold()
+            ):
+                yield user
 
     def send_mail(
         self,

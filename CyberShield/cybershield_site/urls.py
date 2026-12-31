@@ -17,6 +17,7 @@ from admin_security.views import (
     AdminPasswordResetDoneView,
     AdminPasswordResetView,
 )
+from admin_security.recovery_views import AdminRecoveryEmailVerificationView
 from business.dashboard_views import admin_index
 from business.views import private_file_download
 
@@ -133,6 +134,11 @@ urlpatterns = [
     path(VERIFICATION_FILE, google_verification),
     path("robots.txt", robots_txt),
     path("sitemap.xml", public_sitemap),
+    path(
+        "admin/recovery/verify/<uidb64>/<token>/",
+        AdminRecoveryEmailVerificationView.as_view(),
+        name="admin_recovery_email_verify",
+    ),
     path("admin/password_reset/", AdminPasswordResetView.as_view(
         template_name="registration/password_reset_form.html",
         form_class=AdminPasswordResetForm,

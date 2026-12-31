@@ -1,5 +1,7 @@
 import json
+import re
 from io import StringIO
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -25,9 +27,11 @@ from django.core.exceptions import PermissionDenied
 from business.models import AdminActivity
 
 from .email_backend import EmailDeliveryError, ResendEmailBackend
-from .models import AdminLoginThrottle
+from .models import AdminLoginThrottle, AdminRecoveryEmail
 from .models import SecurityPolicy
+from .forms import AdminPasswordResetForm
 from .security_forms import SecurityPolicyForm
+from .tokens import admin_recovery_email_token_generator
 from .validators import PasswordComplexityValidator
 from .views import email_delivery_state
 
@@ -251,6 +255,152 @@ class FounderSuperuserProvisioningTests(TestCase):
         self.assertFalse(self.owner.is_superuser)
 
 
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+    EMAIL_SENDER_CONFIGURED=True,
+    DEFAULT_FROM_EMAIL="onboarding@resend.dev",
+    PASSWORD_RESET_TIMEOUT=900,
+    ALLOWED_HOSTS=["cybershield.test", "testserver"],
+)
+class AdminRecoveryEmailVerificationTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_superuser(
+            username="rriscrazy@gmail",
+            email="rriscrazy@gmail.com",
+            first_name="Rajeev",
+            last_name="Rathour",
+            password="Existing-Recovery-Password-673!",
+        )
+
+    def test_unverified_founder_does_not_receive_password_reset_email(self):
+        response = self.client.post(
+            reverse("admin_password_reset"),
+            {"email": self.owner.email},
+        )
+
+        self.assertRedirects(response, reverse("admin_password_reset_done"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_recovery_verification_requires_post_and_enables_reset_after_confirmation(self):
+        call_command(
+            "send_admin_recovery_verification",
+            "--base-url",
+            "https://cybershield.test",
+            stdout=StringIO(),
+        )
+        recovery_email = AdminRecoveryEmail.objects.get(user=self.owner)
+        self.assertFalse(recovery_email.is_verified_for(self.owner))
+        self.assertEqual(len(mail.outbox), 1)
+
+        match = re.search(
+            r"https://cybershield\.test(/admin/recovery/verify/\S+)",
+            mail.outbox[0].body,
+        )
+        self.assertIsNotNone(match)
+        verify_path = match.group(1)
+
+        verification_client = Client(enforce_csrf_checks=True)
+        get_response = verification_client.get(verify_path)
+        self.assertEqual(get_response.status_code, 200)
+        recovery_email.refresh_from_db()
+        self.assertIsNone(recovery_email.verified_at)
+
+        rejected_post = verification_client.post(verify_path)
+        self.assertEqual(rejected_post.status_code, 403)
+        recovery_email.refresh_from_db()
+        self.assertIsNone(recovery_email.verified_at)
+
+        csrf_token = verification_client.cookies["csrftoken"].value
+        post_response = verification_client.post(
+            verify_path,
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(post_response.status_code, 200)
+        recovery_email.refresh_from_db()
+        self.assertTrue(recovery_email.is_verified_for(self.owner))
+        token = verify_path.rstrip("/").rsplit("/", 1)[-1]
+        self.assertFalse(
+            admin_recovery_email_token_generator.check_token(self.owner, token)
+        )
+        self.assertTrue(
+            AdminActivity.objects.filter(
+                user=self.owner.username,
+                action="recovery_email_verified",
+            ).exists()
+        )
+
+        call_command(
+            "send_admin_recovery_verification",
+            "--base-url",
+            "https://cybershield.test",
+            stdout=StringIO(),
+        )
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_password_reset_excludes_recovery_email_after_account_email_change(self):
+        recovery_email = AdminRecoveryEmail.objects.create(
+            user=self.owner,
+            email=self.owner.email,
+            verified_at=timezone.now(),
+        )
+        self.owner.email = "changed@example.test"
+        self.owner.save(update_fields=["email"])
+
+        self.assertFalse(recovery_email.is_verified_for(self.owner))
+        self.assertEqual(
+            list(AdminPasswordResetForm().get_users("rriscrazy@gmail.com")),
+            [],
+        )
+
+    def test_resend_test_command_refuses_to_send_without_api_key(self):
+        with override_settings(
+            EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+            RESEND_API_KEY="",
+        ):
+            with self.assertRaisesRegex(CommandError, "RESEND_API_KEY"):
+                call_command(
+                    "send_resend_test_email",
+                    "--to",
+                    "rathorrajeev089@gmail.com",
+                    stdout=StringIO(),
+                )
+        self.assertEqual(mail.outbox, [])
+
+    def test_recovery_verification_rejects_unconfigured_link_host(self):
+        with self.assertRaisesRegex(CommandError, "configured allowed host"):
+            call_command(
+                "send_admin_recovery_verification",
+                "--base-url",
+                "https://untrusted.example",
+                stdout=StringIO(),
+            )
+        self.assertFalse(AdminRecoveryEmail.objects.exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_console_backend_never_prints_password_reset_email(self):
+        AdminRecoveryEmail.objects.create(
+            user=self.owner,
+            email=self.owner.email,
+            verified_at=timezone.now(),
+        )
+        output = StringIO()
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
+            DEBUG=True,
+            EMAIL_SENDER_CONFIGURED=True,
+            DEFAULT_FROM_EMAIL="onboarding@resend.dev",
+        ):
+            with redirect_stdout(output):
+                response = self.client.post(
+                    reverse("admin_password_reset"),
+                    {"email": self.owner.email},
+                )
+
+        self.assertRedirects(response, reverse("admin_password_reset_done"))
+        self.assertNotIn("admin/reset/", output.getvalue())
+
+
 class AdminAuthenticationTests(TestCase):
     OWNER_TEST_PASSWORD = "Mr#8964076171!"
 
@@ -260,6 +410,11 @@ class AdminAuthenticationTests(TestCase):
             username="rathorrajeev089@gmail.com",
             email="rathorrajeev089@gmail.com",
             password=cls.OWNER_TEST_PASSWORD,
+        )
+        AdminRecoveryEmail.objects.create(
+            user=cls.owner,
+            email=cls.owner.email,
+            verified_at=timezone.now(),
         )
 
     def test_admin_index_redirects_unauthenticated_user_to_login(self):
