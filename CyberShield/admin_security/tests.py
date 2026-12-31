@@ -8,20 +8,27 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
+from django.contrib import admin
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives
+from django.core.exceptions import ValidationError
 from django.core.management import CommandError
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
+from django_otp.oath import TOTP
+from django_otp.plugins.otp_totp.models import TOTPDevice
 from django.core.management import call_command
+from django.core.exceptions import PermissionDenied
 
 from business.models import AdminActivity
 
 from .email_backend import EmailDeliveryError, ResendEmailBackend
 from .models import AdminLoginThrottle
+from .models import SecurityPolicy
+from .validators import PasswordComplexityValidator
 from .views import email_delivery_state
 
 
@@ -125,6 +132,81 @@ class OwnerPermissionCommandTests(TestCase):
             403,
         )
 
+    def test_staff_without_superuser_cannot_manage_users_or_roles(self):
+        employee = get_user_model().objects.create_user(
+            username="role-restricted-employee",
+            email="role-restricted@example.test",
+            password="Secure-test-Employee-572!",
+            is_active=True,
+            is_staff=True,
+        )
+        client = Client()
+        client.force_login(employee)
+        self.assertEqual(
+            client.get(reverse("admin:auth_user_changelist")).status_code,
+            403,
+        )
+        self.assertEqual(
+            client.get(reverse("admin:auth_group_changelist")).status_code,
+            403,
+        )
+
+
+class FounderSuperuserProvisioningTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user(
+            username="rriscrazy@gmail.com",
+            email="rriscrazy@gmail.com",
+            first_name="Rajeev",
+            last_name="Rathour",
+            password="Existing-Owner-Password-762!",
+            is_active=False,
+            is_staff=False,
+            is_superuser=False,
+        )
+
+    def test_dry_run_verifies_identity_without_changing_account(self):
+        output = StringIO()
+        call_command("promote_founder_superuser", "--require-mfa", stdout=output)
+        self.owner.refresh_from_db()
+        self.assertIn("Dry run", output.getvalue())
+        self.assertFalse(self.owner.is_active)
+        self.assertFalse(self.owner.is_staff)
+        self.assertFalse(self.owner.is_superuser)
+        self.assertTrue(self.owner.check_password("Existing-Owner-Password-762!"))
+        self.assertFalse(SecurityPolicy.objects.exists())
+
+    def test_apply_promotes_only_verified_account_and_preserves_password(self):
+        call_command(
+            "promote_founder_superuser",
+            "--apply",
+            "--require-mfa",
+            stdout=StringIO(),
+        )
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)
+        self.assertTrue(self.owner.is_staff)
+        self.assertTrue(self.owner.is_superuser)
+        self.assertTrue(self.owner.check_password("Existing-Owner-Password-762!"))
+        self.assertTrue(SecurityPolicy.current().mfa_required)
+        self.assertTrue(
+            AdminActivity.objects.filter(
+                user=self.owner.username,
+                action="superuser_granted",
+                object_id=str(self.owner.pk),
+            ).exists()
+        )
+
+    def test_identity_mismatch_never_changes_privileges(self):
+        self.owner.first_name = "Different"
+        self.owner.save(update_fields=["first_name"])
+        with self.assertRaises(CommandError):
+            call_command("promote_founder_superuser", "--apply", stdout=StringIO())
+        self.owner.refresh_from_db()
+        self.assertFalse(self.owner.is_active)
+        self.assertFalse(self.owner.is_staff)
+        self.assertFalse(self.owner.is_superuser)
+
 
 class AdminAuthenticationTests(TestCase):
     OWNER_TEST_PASSWORD = "Mr#8964076171!"
@@ -211,6 +293,196 @@ class AdminAuthenticationTests(TestCase):
             },
         )
         self.assertContains(throttled, "Too many failed login attempts")
+
+    def test_login_policy_controls_failure_threshold_and_audit_events(self):
+        policy = SecurityPolicy.current()
+        policy.max_failed_login_attempts = 3
+        policy.login_lockout_minutes = 20
+        policy.save()
+
+        for _ in range(3):
+            response = self.client.post(
+                "/admin/login/",
+                {
+                    "username": self.owner.username,
+                    "password": "Incorrect-password-999!",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+
+        throttled = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.owner.username,
+                "password": "Incorrect-password-999!",
+            },
+        )
+        self.assertContains(throttled, "Too many failed login attempts")
+        self.assertGreaterEqual(
+            AdminLoginThrottle.objects.filter(locked_until__isnull=False).count(),
+            1,
+        )
+        self.assertEqual(
+            AdminActivity.objects.filter(
+                action="login_failed",
+                object_type="admin.login",
+            ).count(),
+            4,
+        )
+
+    def test_enrolled_authenticator_is_required_during_admin_login(self):
+        device = TOTPDevice.objects.create(
+            user=self.owner,
+            name="Test authenticator",
+            confirmed=True,
+        )
+        password_only = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.owner.username,
+                "password": self.OWNER_TEST_PASSWORD,
+            },
+        )
+        self.assertEqual(password_only.status_code, 200)
+        self.assertContains(password_only, "valid authenticator code")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        totp = TOTP(
+            device.bin_key,
+            step=device.step,
+            t0=device.t0,
+            digits=device.digits,
+        )
+        response = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.owner.username,
+                "password": self.OWNER_TEST_PASSWORD,
+                "otp_token": f"{totp.token():06d}",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+        self.assertTrue(
+            AdminActivity.objects.filter(
+                user=self.owner.username,
+                action="login_success",
+            ).exists()
+        )
+
+    def test_mfa_required_redirects_unenrolled_staff_to_enrollment(self):
+        policy = SecurityPolicy.current()
+        policy.mfa_required = True
+        policy.save()
+        self.client.force_login(self.owner)
+        response = self.client.get("/admin/")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], reverse("dashboard:mfa-enroll"))
+
+    def test_last_active_superuser_cannot_be_demoted_or_deleted(self):
+        user_admin = admin.site._registry[get_user_model()]
+        request = RequestFactory().post("/admin/auth/user/")
+        request.user = self.owner
+
+        demoted = get_user_model().objects.get(pk=self.owner.pk)
+        demoted.is_active = False
+        demoted.is_superuser = False
+        with self.assertRaises(PermissionDenied):
+            user_admin.save_model(request, demoted, None, change=True)
+
+        owner = get_user_model().objects.get(pk=self.owner.pk)
+        with self.assertRaises(PermissionDenied):
+            user_admin.delete_model(request, owner)
+        owner.refresh_from_db()
+        self.assertTrue(owner.is_active)
+        self.assertTrue(owner.is_superuser)
+
+    def test_audit_records_are_not_editable_or_deletable(self):
+        activity_admin = admin.site._registry[AdminActivity]
+        request = RequestFactory().get("/admin/business/adminactivity/")
+        request.user = self.owner
+        event = AdminActivity.objects.create(
+            user=self.owner.username,
+            action="test",
+            object_type="auth.user",
+            object_id=str(self.owner.pk),
+        )
+        self.assertFalse(activity_admin.has_change_permission(request, event))
+        self.assertFalse(activity_admin.has_delete_permission(request, event))
+
+    def test_staff_can_confirm_authenticator_enrollment(self):
+        self.client.force_login(self.owner)
+        enrollment_url = reverse("dashboard:mfa-enroll")
+        page = self.client.get(enrollment_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("no-store", page["Cache-Control"])
+        device = TOTPDevice.objects.get(user=self.owner, confirmed=False)
+        totp = TOTP(
+            device.bin_key,
+            step=device.step,
+            t0=device.t0,
+            digits=device.digits,
+        )
+        response = self.client.post(
+            enrollment_url,
+            {"otp_token": f"{totp.token():06d}"},
+        )
+        self.assertEqual(response.status_code, 302)
+        device.refresh_from_db()
+        self.assertTrue(device.confirmed)
+
+    def test_security_policy_view_is_superuser_only_and_enforces_minima(self):
+        restricted = get_user_model().objects.create_user(
+            username="policy-restricted",
+            email="policy-restricted@example.test",
+            password="Secure-test-Restricted-991!",
+            is_staff=True,
+        )
+        self.client.force_login(restricted)
+        url = reverse("dashboard:security-policy")
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            url,
+            {
+                "password_min_length": 11,
+                "max_failed_login_attempts": 2,
+                "login_lockout_minutes": 4,
+                "session_timeout_minutes": 4,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        policy = SecurityPolicy.current()
+        self.assertEqual(policy.password_min_length, 12)
+
+        response = self.client.post(
+            url,
+            {
+                "password_min_length": 14,
+                "max_failed_login_attempts": 4,
+                "login_lockout_minutes": 20,
+                "session_timeout_minutes": 25,
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        policy.refresh_from_db()
+        self.assertEqual(policy.password_min_length, 14)
+        self.assertEqual(policy.max_failed_login_attempts, 4)
+        self.assertEqual(policy.login_lockout_minutes, 20)
+        self.assertEqual(policy.session_timeout_minutes, 25)
+        self.assertEqual(policy.updated_by, self.owner)
+        self.assertTrue(
+            AdminActivity.objects.filter(action="security_policy_changed").exists()
+        )
+        self.client.get("/admin/")
+        self.assertAlmostEqual(
+            self.client.session.get_expiry_age(),
+            25 * 60,
+            delta=2,
+        )
+        with self.assertRaises(ValidationError):
+            PasswordComplexityValidator().validate("Short1!")
 
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(

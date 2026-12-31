@@ -1,4 +1,5 @@
 from datetime import timedelta
+from base64 import b32encode
 from smtplib import SMTPException
 
 from django.conf import settings
@@ -11,9 +12,13 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from admin_security.email_backend import EmailDeliveryError
+from admin_security.models import SecurityPolicy
+from admin_security.security_forms import SecurityPolicyForm
 
 from .forms import (
     ClientFeedbackDashboardForm,
@@ -31,6 +36,7 @@ from .models import (
     Invoice,
     Payment,
     Project,
+    ProjectDocument,
 )
 
 
@@ -167,6 +173,12 @@ def admin_index(request):
 @staff_member_required(login_url=settings.LOGIN_URL)
 @permission_required("business.view_client", raise_exception=True)
 def client_list(request, status_filter=None):
+    AdminActivity.objects.create(
+        user=request.user.get_username(),
+        action="client_list_view",
+        object_type=Client._meta.label,
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
     search = request.GET.get("search", "").strip()
     status_filter = status_filter or request.GET.get("status", "").strip()
     clients = Client.objects.annotate(project_count=Count("projects", distinct=True))
@@ -205,10 +217,25 @@ def client_form(request, pk=None):
     forbidden = _forbidden_if_missing(request, permission)
     if forbidden:
         return forbidden
+    if client and request.method == "GET":
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="client_access",
+            object_type=Client._meta.label,
+            object_id=str(client.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
     if request.method == "POST":
         form = ClientDashboardForm(request.POST, instance=client)
         if form.is_valid():
-            form.save()
+            client = form.save()
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="client_updated" if pk else "client_created",
+                object_type=Client._meta.label,
+                object_id=str(client.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
             messages.success(request, "Client saved successfully.")
             return redirect("dashboard:client-list")
     else:
@@ -516,6 +543,13 @@ def project_detail(request, pk):
                 document.project = project
                 document.uploaded_by = request.user
                 document.save()
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="project_document_uploaded",
+                    object_type=ProjectDocument._meta.label,
+                    object_id=str(document.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
                 messages.success(request, "Project document uploaded.")
                 return redirect("dashboard:project-detail", pk=project.pk)
         else:
@@ -525,9 +559,23 @@ def project_detail(request, pk):
             form = ProjectDashboardForm(request.POST, instance=project)
             if form.is_valid():
                 form.save()
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="project_updated",
+                    object_type=Project._meta.label,
+                    object_id=str(project.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
                 messages.success(request, "Project updated.")
                 return redirect("dashboard:project-detail", pk=project.pk)
     else:
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="project_access",
+            object_type=Project._meta.label,
+            object_id=str(project.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
         form = ProjectDashboardForm(instance=project)
         document_form = ProjectDocumentDashboardForm()
     if request.method == "POST" and action != "upload":
@@ -550,6 +598,99 @@ def settings_view(request):
     context = {
         "section_title": "Settings",
         "password_change_url": "/admin/password_change/",
-        "session_timeout_minutes": settings.SESSION_COOKIE_AGE // 60,
+        "session_timeout_minutes": SecurityPolicy.current().session_timeout_minutes,
     }
     return render(request, "admin_dashboard/settings.html", context)
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+def security_policy_view(request):
+    if not request.user.is_superuser:
+        from django.http import HttpResponseForbidden
+
+        return HttpResponseForbidden("Super Admin access is required.")
+    policy = SecurityPolicy.current()
+    if request.method == "POST":
+        form = SecurityPolicyForm(request.POST, instance=policy)
+        if form.is_valid():
+            policy = form.save(commit=False)
+            policy.updated_by = request.user
+            policy.save()
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="security_policy_changed",
+                object_type="admin_security.securitypolicy",
+                object_id="1",
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            messages.success(request, "Security policy updated and audited.")
+            return redirect("dashboard:security-policy")
+    else:
+        form = SecurityPolicyForm(instance=policy)
+    return render(
+        request,
+        "admin_dashboard/security_policy.html",
+        {
+            "section_title": "Security Policy",
+            "form": form,
+            "policy": policy,
+        },
+    )
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@never_cache
+def mfa_enroll_view(request):
+    device = TOTPDevice.objects.filter(
+        user=request.user,
+        confirmed=True,
+    ).first()
+    if device:
+        return render(
+            request,
+            "admin_dashboard/mfa_enroll.html",
+            {
+                "section_title": "Authenticator MFA",
+                "enrolled": True,
+            },
+        )
+
+    device = TOTPDevice.objects.filter(
+        user=request.user,
+        confirmed=False,
+    ).first()
+    if device is None:
+        device = TOTPDevice.objects.create(
+            user=request.user,
+            name="Cyber Shield authenticator",
+            confirmed=False,
+        )
+
+    error = ""
+    if request.method == "POST":
+        token = request.POST.get("otp_token", "").strip()
+        if device.verify_token(token):
+            device.confirmed = True
+            device.save(update_fields=["confirmed"])
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="mfa_enrolled",
+                object_type="auth.user",
+                object_id=str(request.user.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            messages.success(request, "Authenticator MFA is enabled for your account.")
+            return redirect("dashboard:mfa-enroll")
+        error = "That code could not be verified. Try the current code from your authenticator."
+
+    return render(
+        request,
+        "admin_dashboard/mfa_enroll.html",
+        {
+            "section_title": "Authenticator MFA",
+            "enrolled": False,
+            "config_url": device.config_url,
+            "secret": b32encode(device.bin_key).decode("ascii").rstrip("="),
+            "error": error,
+        },
+    )

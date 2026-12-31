@@ -7,11 +7,13 @@ from .dashboard_views import (
     dashboard,
     feedback_detail,
     feedback_list,
+    mfa_enroll_view,
     enquiry_detail,
     enquiry_list,
     project_create,
     project_detail,
     project_list,
+    security_policy_view,
     settings_view,
 )
 
@@ -42,4 +44,6 @@ urlpatterns = [
     path("projects/<str:status_filter>/", project_list, name="project-list-status"),
     path("projects/detail/<int:pk>/", project_detail, name="project-detail"),
     path("settings/", settings_view, name="settings"),
+    path("security/", security_policy_view, name="security-policy"),
+    path("mfa/", mfa_enroll_view, name="mfa-enroll"),
 ]

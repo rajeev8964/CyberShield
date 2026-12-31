@@ -20,16 +20,18 @@ py -3 -m venv ..\.venv
 
 `create_owner` creates only `rathorrajeev089@gmail.com`; it prompts for the initial password twice without echoing it. Use a unique password. Django validates and hashes it. There is no public admin registration.
 
-`create_admin_account` creates only the authorized `rriscrazy@gmail.com` staff account, stores the name and Founder & CEO title, and never promotes an existing non-staff account. Enter the initial password privately at its hidden terminal prompts. It grants staff access, not superuser privileges or additional model permissions. If the account already exists, the command makes no changes.
+`create_admin_account` creates only the authorized `rriscrazy@gmail.com` staff account, stores the name and Founder & CEO title, and never promotes an existing non-staff account. Enter the initial password privately at its hidden terminal prompts. If the account already exists, the command makes no changes.
 
-The verified owner receives a separate, idempotent business-permission group. Review the dry-run first, then apply only in the intended environment:
+The least-privilege owner business group remains available for installations that do not grant full superuser access. To grant the verified founder Django superuser access, use the separate explicit provisioning command. It matches username, email, and full name; by default it is a dry run. The optional `--require-mfa` forces active staff to enroll an authenticator before accessing other admin pages:
 
 ```powershell
-& '..\.venv\Scripts\python.exe' manage.py grant_owner_permissions
-& '..\.venv\Scripts\python.exe' manage.py grant_owner_permissions --apply
+& '..\.venv\Scripts\python.exe' manage.py promote_founder_superuser
+& '..\.venv\Scripts\python.exe' manage.py promote_founder_superuser --apply --require-mfa
 ```
 
-The command refuses an account identity/status/role mismatch, grants only the existing registered business-model permissions needed for view/add/change, grants no delete or Django user/group administration permissions, and does not make the owner a superuser. The local development database was updated during this task; no production database was accessed or changed.
+The command never creates an account, changes a password, or edits profile data. It records the privilege change in the immutable application activity log. This workspace's local SQLite account was identity-verified and promoted with MFA enrollment required; no production database was accessed or changed. The founder must enroll an authenticator at `/admin/dashboard/mfa/` on first admin access before reaching other admin pages.
+
+Django Groups and model permissions are the configurable role system. Additive migrations create empty starter groups (Project Manager, Developer, Security Tester, Team Manager, Finance Manager, Digital Marketing Manager, Staff, Read-Only User, and Admin); a Super Admin configures each group's permissions in **Admin → Groups**. Starter groups deliberately receive no permissions automatically. Only superusers can administer user accounts, groups, or permissions. The admin prevents demotion, suspension, or deletion of the last active superuser.
 
 Start the website and backend together:
 
@@ -44,7 +46,7 @@ Alternatively, double-click `start_server.bat` after installing dependencies and
 - Admin login: <http://127.0.0.1:8000/admin/login/>
 - Admin dashboard: <http://127.0.0.1:8000/admin/>
 
-`/admin/login` redirects to the slash-terminated login route. The dashboard requires an active staff account. Django Admin provides Users, Groups, standard permissions, password changes, CSRF protection, secure password hashing, and session logout.
+`/admin/login` redirects to the slash-terminated login route. The dashboard requires an active staff account. Authenticator TOTP is supported: an enrolled account must provide its six-digit code at login, and the MFA-required policy routes unenrolled staff to enrollment. The Super Admin can configure minimum password length (12+), failed-login limit, lockout duration, session timeout, and whether staff MFA enrollment is required. CSRF, secure password hashing, HTTPS/cookie protections, authorization, and the last-superuser guard are not disableable from this panel.
 
 ## Database and private files
 
@@ -84,7 +86,8 @@ The dashboard derives counts and revenue from stored rows; an empty database sho
 - Security audit tracking and severity/remediation status.
 - Private PDF reports, project documents, and resumes. Files are stored outside the website root and downloads require an authenticated staff session.
 - Internship applications, service directory, pricing records, blog drafts, portfolio, case studies, FAQs, legal pages, company profile, and SEO records.
-- Admin model changes and login/logout activity are logged. Django Groups and per-model permissions provide the role/permission foundation.
+- Admin model changes, successful/failed login attempts, role/user changes, MFA enrollment, and security policy changes are logged. Audit entries cannot be edited or deleted through Django Admin.
+- Authenticator device secrets are kept in the application database; protect database access and backups as sensitive authentication material.
 
 The existing service directory is seeded from the current public page, and the Contact page reads active service options from Django. The Contact form now submits to a CSRF-protected endpoint, validates server-side, rate-limits submissions, prevents retries with an idempotency key, creates database records and admin notifications, and leaves consultations pending confirmation. Security audit requests require a target URL and authorization; no security testing is triggered.
 
@@ -102,7 +105,7 @@ For Resend over HTTPS, verify a sending domain with Resend, then set `EMAIL_BACK
 
 The Render Blueprint selects Resend and declares `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` as manual secret/environment values; complete both in the Render service's **Environment** settings. For Gmail SMTP instead, change `EMAIL_BACKEND` to `django.core.mail.backends.smtp.EmailBackend` and provide the Gmail values above. Mark `RESEND_API_KEY` or `EMAIL_HOST_PASSWORD` secret and never commit it. Set `PASSWORD_RESET_TIMEOUT=900`. `EMAIL_BACKEND` takes precedence; `DJANGO_EMAIL_BACKEND` remains a legacy alias. An unset API key or sender leaves recovery pending and sends nothing. Reset links use the validated request host and HTTPS proxy settings, so the public Render/custom domain must be configured and HTTPS-enabled. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
 
-The Render startup command also ensures the authorized staff account exists and applies the verified, idempotent least-privilege business permission group. Because service startup has no interactive terminal, set `CYBERSHIELD_ADMIN_PASSWORD` as a secret in the Render service environment before the first start if that account does not already exist. The command validates and uses it only to create a missing account; it does not change an existing account's password. The group grants registered business view/add/change permissions only, with no delete or user/group administration permissions. Do not commit the value or enable `CYBERSHIELD_ADMIN_RESET_PASSWORD` unless an intentional password rotation is approved.
+The Render startup command ensures the authorized staff account exists and applies the verified, idempotent least-privilege business permission group. It does not promote the account to superuser. A production superuser promotion must be separately authorized and run against a verified target database using `promote_founder_superuser --apply --require-mfa`; do not add this command to unattended deployment startup. Because startup has no interactive terminal, set `CYBERSHIELD_ADMIN_PASSWORD` as a secret only if the account does not already exist. The command does not change an existing account password.
 
 ## Render deployment
 
@@ -144,7 +147,7 @@ Do not use `runserver` in production. The Render configuration uses Gunicorn, Wh
 
 ## Integrations not configured
 
-- Two-factor authentication is not implemented.
+- Session inventory/remote revocation, hardware security keys, backup scheduling, per-IP administrative allowlists, and custom approve/export/archive permission workflows are not implemented. Django model permissions and role groups cover standard view/add/change/delete operations.
 - Google Search Console, Google Analytics, and Bing Webmaster APIs are not connected.
 - SEO/content/pricing records are admin-managed data but are not published into the current static HTML; changes do not silently alter public content.
 - SMTP is pending provider credentials; contact submissions are saved even when email delivery is unavailable.
@@ -159,4 +162,4 @@ Run focused backend tests:
 & '..\.venv\Scripts\python.exe' manage.py test admin_security business
 ```
 
-The tests cover owner initialization and password hashing, login/session/logout, reset tokens, lockout, CSRF, contact persistence/idempotency, audit authorization, pending meetings, support ticket creation, service directory data, private report access, and real dashboard finance counts.
+The tests cover owner provisioning dry-run/apply and identity checks, password preservation, last-superuser protection, user/group authorization, TOTP enrollment and login challenges, configurable session/lockout/password controls, audit immutability, reset tokens, CSRF, contact persistence/idempotency, private report access, and dashboard data.

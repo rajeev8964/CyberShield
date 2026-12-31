@@ -1,18 +1,19 @@
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+from .models import SecurityPolicy
+
 
 class PasswordComplexityValidator:
-    min_length = 12
-
     def validate(self, password, user=None):
+        min_length = SecurityPolicy.current().password_min_length
         errors = []
-        if len(password) < self.min_length:
+        if len(password) < min_length:
             errors.append(
                 ValidationError(
                     _("Your password must be at least %(min_length)d characters long."),
                     code="password_too_short",
-                    params={"min_length": self.min_length},
+                    params={"min_length": min_length},
                 )
             )
         if not any(character.isupper() for character in password):
@@ -47,7 +48,8 @@ class PasswordComplexityValidator:
             raise ValidationError(errors)
 
     def get_help_text(self):
+        min_length = SecurityPolicy.current().password_min_length
         return _(
             "Use at least %(min_length)d characters, including uppercase and lowercase "
             "letters, a number, and a special character."
-        ) % {"min_length": self.min_length}
+        ) % {"min_length": min_length}

@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -10,3 +12,43 @@ class AdminLoginThrottle(models.Model):
     class Meta:
         verbose_name = "Admin login throttle"
         verbose_name_plural = "Admin login throttles"
+
+
+class SecurityPolicy(models.Model):
+    password_min_length = models.PositiveSmallIntegerField(
+        default=12,
+        validators=[MinValueValidator(12), MaxValueValidator(128)],
+    )
+    max_failed_login_attempts = models.PositiveSmallIntegerField(
+        default=5,
+        validators=[MinValueValidator(3), MaxValueValidator(10)],
+    )
+    login_lockout_minutes = models.PositiveSmallIntegerField(
+        default=15,
+        validators=[MinValueValidator(5), MaxValueValidator(120)],
+    )
+    session_timeout_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        validators=[MinValueValidator(5), MaxValueValidator(240)],
+    )
+    mfa_required = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+
+    class Meta:
+        verbose_name = "Security policy"
+        verbose_name_plural = "Security policy"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def current(cls):
+        policy, _ = cls.objects.get_or_create(pk=1)
+        return policy

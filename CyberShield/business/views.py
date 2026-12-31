@@ -21,6 +21,7 @@ from admin_security.views import email_delivery_state
 from .forms import ClientFeedbackForm, ContactEnquiryForm
 from .models import (
     CallbackRequest,
+    AdminActivity,
     ClientFeedback,
     Enquiry,
     InternshipApplication,
@@ -329,6 +330,13 @@ def private_file_download(request, kind, pk):
         logger.exception("Could not open private upload %s", file_field.name)
         raise Http404 from exc
 
+    AdminActivity.objects.create(
+        user=request.user.get_username(),
+        action="document_download",
+        object_type=model._meta.label,
+        object_id=str(record.pk),
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
     response = FileResponse(
         file_handle,
         as_attachment=True,

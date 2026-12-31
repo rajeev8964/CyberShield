@@ -2,6 +2,10 @@ import csv
 
 from django import forms
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import GroupAdmin, UserAdmin
+from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
 from django.db import models
 from django.db.models import Count
 from django.http import HttpResponse
@@ -39,6 +43,137 @@ from .models import (
 from admin_security.forms import AdminAuthenticationForm
 
 admin.site.login_form = AdminAuthenticationForm
+
+
+class ProtectedUserAdmin(UserAdmin):
+    list_display = UserAdmin.list_display + ("mfa_enabled",)
+
+    @admin.display(boolean=True, description="MFA enabled")
+    def mfa_enabled(self, obj):
+        return obj.totpdevice_set.filter(confirmed=True).exists()
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            previous = type(obj)._default_manager.get(pk=obj.pk)
+            if (
+                previous.is_active
+                and previous.is_superuser
+                and (not obj.is_active or not obj.is_superuser)
+                and type(obj)._default_manager.filter(
+                    is_active=True,
+                    is_superuser=True,
+                ).count() <= 1
+            ):
+                raise PermissionDenied("The last active superuser cannot be demoted or suspended.")
+        super().save_model(request, obj, form, change)
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="user_update" if change else "user_create",
+            object_type="auth.user",
+            object_id=str(obj.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+
+    def delete_model(self, request, obj):
+        if obj.is_active and obj.is_superuser and type(obj)._default_manager.filter(
+            is_active=True,
+            is_superuser=True,
+        ).count() <= 1:
+            raise PermissionDenied("The last active superuser cannot be deleted.")
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="user_delete",
+            object_type="auth.user",
+            object_id=str(obj.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        User = queryset.model
+        active_superusers = User._default_manager.filter(
+            is_active=True,
+            is_superuser=True,
+        ).count()
+        selected = queryset.filter(is_active=True, is_superuser=True).count()
+        if active_superusers - selected < 1:
+            raise PermissionDenied("At least one active superuser must remain.")
+        AdminActivity.objects.bulk_create(
+            [
+                AdminActivity(
+                    user=request.user.get_username(),
+                    action="user_delete",
+                    object_type="auth.user",
+                    object_id=str(user_id),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                for user_id in queryset.values_list("pk", flat=True)
+            ]
+        )
+        super().delete_queryset(request, queryset)
+
+
+class ProtectedGroupAdmin(GroupAdmin):
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="role_update" if change else "role_create",
+            object_type="auth.group",
+            object_id=str(obj.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+
+    def save_related(self, request, form, formsets, change):
+        before = set(
+            form.instance.permissions.values_list("pk", flat=True)
+        ) if change else set()
+        super().save_related(request, form, formsets, change)
+        after = set(form.instance.permissions.values_list("pk", flat=True))
+        if before != after:
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="role_permissions_changed",
+                object_type="auth.group",
+                object_id=str(form.instance.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+
+
+admin.site.unregister(get_user_model())
+admin.site.register(get_user_model(), ProtectedUserAdmin)
+admin.site.unregister(Group)
+admin.site.register(Group, ProtectedGroupAdmin)
 
 
 def _csv_value(value):

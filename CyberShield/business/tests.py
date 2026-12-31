@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
+    AdminActivity,
     Client,
     ClientFeedback,
     Enquiry,
@@ -235,6 +236,13 @@ class ContactSubmissionTests(TestCase):
             self.assertEqual(response["Content-Type"], "application/pdf")
             self.assertIn("attachment", response["Content-Disposition"])
             self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4 private test report")
+            self.assertTrue(
+                AdminActivity.objects.filter(
+                    user=admin_user.username,
+                    action="document_download",
+                    object_id=str(report.pk),
+                ).exists()
+            )
         finally:
             if report.file:
                 report.file.delete(save=False)
@@ -531,6 +539,12 @@ class AdminDashboardTests(TestCase):
         client.refresh_from_db()
         self.assertEqual(client.requirements, "Updated security review")
         self.assertEqual(client.history, "Updated history")
+        self.assertTrue(
+            AdminActivity.objects.filter(action="client_created").exists()
+        )
+        self.assertTrue(
+            AdminActivity.objects.filter(action="client_updated").exists()
+        )
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",

@@ -4,6 +4,7 @@ import hmac
 from datetime import timedelta
 from smtplib import SMTPException
 
+from django import forms
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm
@@ -12,15 +13,16 @@ from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.template import loader
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from business.models import AdminActivity
 from .email_backend import EmailDeliveryError
-from .models import AdminLoginThrottle
+from .models import AdminLoginThrottle, SecurityPolicy
 
 
 logger = logging.getLogger(__name__)
-LOGIN_FAILURE_LIMIT = 5
 LOGIN_WINDOW = timedelta(minutes=15)
-LOGIN_LOCKOUT = timedelta(minutes=15)
 
 
 def _login_key(value):
@@ -43,6 +45,7 @@ def _login_attempts(request, username):
 def _consume_login_limit(request, username):
     now = timezone.now()
     keys = _login_attempts(request, username)
+    policy = SecurityPolicy.current()
     with transaction.atomic():
         attempts = [
             AdminLoginThrottle.objects.select_for_update().filter(key=key).first()
@@ -71,8 +74,8 @@ def _consume_login_limit(request, username):
                 attempt.locked_until = None
             attempt.failures += 1
             attempt.locked_until = (
-                now + LOGIN_LOCKOUT
-                if attempt.failures >= LOGIN_FAILURE_LIMIT
+                now + timedelta(minutes=policy.login_lockout_minutes)
+                if attempt.failures >= policy.max_failed_login_attempts
                 else None
             )
             if attempt._state.adding:
@@ -87,6 +90,20 @@ def _consume_login_limit(request, username):
 def _clear_login_limit(request, username):
     keys = _login_attempts(request, username)
     AdminLoginThrottle.objects.filter(key__in=keys).delete()
+
+
+def _record_login_event(request, username, success, account=None):
+    AdminActivity.objects.create(
+        user=account.get_username() if account else "anonymous",
+        action="login_success" if success else "login_failed",
+        object_type="admin.login",
+        object_id=(
+            ""
+            if success
+            else salted_hmac("admin-login-audit", username).hexdigest()[:20]
+        ),
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
 
 
 class AdminAuthenticationForm(AuthenticationForm):
@@ -107,6 +124,19 @@ class AdminAuthenticationForm(AuthenticationForm):
                 "class": "auth-input",
             }
         )
+        self.fields["otp_token"] = forms.CharField(
+            required=False,
+            label="Authenticator code",
+            max_length=6,
+            widget=forms.TextInput(
+                attrs={
+                    "autocomplete": "one-time-code",
+                    "inputmode": "numeric",
+                    "placeholder": "6-digit code (if enrolled)",
+                    "class": "auth-input",
+                }
+            ),
+        )
 
     def clean(self):
         username = self.cleaned_data.get("username")
@@ -116,6 +146,7 @@ class AdminAuthenticationForm(AuthenticationForm):
 
         retry_after = _consume_login_limit(self.request, username)
         if retry_after:
+            _record_login_event(self.request, username, False)
             raise ValidationError(
                 "Too many failed login attempts. Please try again later.",
                 code="login_throttled",
@@ -136,13 +167,24 @@ class AdminAuthenticationForm(AuthenticationForm):
             password=password,
         )
         if self.user_cache is None:
+            _record_login_event(self.request, username, False)
             raise ValidationError(
                 self.error_messages["invalid_login"],
                 code="invalid_login",
                 params={"username": self.username_field.verbose_name},
             )
         self.confirm_login_allowed(self.user_cache)
+        devices = TOTPDevice.objects.filter(user=self.user_cache, confirmed=True)
+        if devices.exists():
+            token = self.cleaned_data.get("otp_token", "")
+            if not token or not any(device.verify_token(token) for device in devices):
+                _record_login_event(self.request, username, False)
+                raise ValidationError(
+                    "Enter a valid authenticator code.",
+                    code="invalid_mfa_token",
+                )
         _clear_login_limit(self.request, username)
+        _record_login_event(self.request, username, True, self.user_cache)
         return self.cleaned_data
 
 
