@@ -17,8 +17,6 @@ services:
         value: "true"
       - key: DJANGO_SECRET_KEY
         generateValue: true
-      - key: CYBERSHIELD_ADMIN_PASSWORD
-        sync: false
       - key: CYBERSHIELD_DATA_DIR
         value: /tmp/cybershield
       - key: DJANGO_ALLOWED_HOSTS

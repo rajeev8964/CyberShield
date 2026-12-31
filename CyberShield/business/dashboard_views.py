@@ -1,5 +1,4 @@
 from datetime import timedelta
-from base64 import b32encode
 from smtplib import SMTPException
 
 from django.conf import settings
@@ -11,9 +10,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from admin_security.email_backend import EmailDeliveryError
 from admin_security.models import SecurityPolicy
@@ -32,6 +29,7 @@ from .models import (
     ClientFeedback,
     EmployeeTask,
     Enquiry,
+    Expense,
     Invoice,
     Payment,
     Project,
@@ -64,6 +62,7 @@ def _dashboard_context(request):
         user.has_perm("business.view_invoice")
         and user.has_perm("business.view_payment")
     )
+    can_view_expenses = user.has_perm("business.view_expense")
     can_view_tasks = user.has_perm("business.view_employeetask")
     can_view_feedback = user.has_perm("business.view_clientfeedback")
     can_view_activity = user.has_perm("business.view_adminactivity")
@@ -77,10 +76,15 @@ def _dashboard_context(request):
     if can_view_enquiries:
         counts.update(
             new_requests=Enquiry.objects.filter(status=Enquiry.Status.NEW).count(),
+            new_enquiries=Enquiry.objects.filter(
+                status=Enquiry.Status.NEW,
+                request_type=Enquiry.RequestType.GENERAL,
+            ).count(),
             enquiries=Enquiry.objects.count(),
         )
     if can_view_projects:
         counts.update(
+            new_projects=Project.objects.filter(status=Project.Status.PENDING).count(),
             pending_projects=Project.objects.filter(status=Project.Status.PENDING).count(),
             active_projects=Project.objects.filter(status=Project.Status.ACTIVE).count(),
             in_progress_projects=Project.objects.filter(
@@ -119,6 +123,14 @@ def _dashboard_context(request):
             revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
     else:
         revenue_by_month = []
+    if can_view_expenses:
+        counts["total_expenses"] = (
+            Expense.objects.aggregate(total=Sum("amount"))["total"] or 0
+        )
+    if can_view_finance and can_view_expenses:
+        counts["net_recorded_profit"] = (
+            counts["total_revenue"] - counts["total_expenses"]
+        )
     if can_view_tasks:
         counts["pending_tasks"] = EmployeeTask.objects.exclude(
             status=EmployeeTask.Status.DONE
@@ -210,15 +222,6 @@ def _service_category(service):
     return Project.ServiceCategory.WEBSITE_DEVELOPMENT
 
 
-@_dashboard_permissions
-def dashboard(request):
-    return render(
-        request,
-        "admin_dashboard/dashboard.html",
-        _dashboard_context(request),
-    )
-
-
 @staff_member_required(login_url=settings.LOGIN_URL)
 def admin_index(request):
     business_permissions = (
@@ -226,7 +229,9 @@ def admin_index(request):
         "business.view_enquiry",
         "business.view_project",
     )
-    if all(request.user.has_perm(permission) for permission in business_permissions):
+    if request.user.is_superuser or all(
+        request.user.has_perm(permission) for permission in business_permissions
+    ):
         return render(
             request,
             "admin_dashboard/dashboard.html",
@@ -703,63 +708,5 @@ def security_policy_view(request):
             "section_title": "Security Policy",
             "form": form,
             "policy": policy,
-        },
-    )
-
-
-@staff_member_required(login_url=settings.LOGIN_URL)
-@never_cache
-def mfa_enroll_view(request):
-    device = TOTPDevice.objects.filter(
-        user=request.user,
-        confirmed=True,
-    ).first()
-    if device:
-        return render(
-            request,
-            "admin_dashboard/mfa_enroll.html",
-            {
-                "section_title": "Authenticator MFA",
-                "enrolled": True,
-            },
-        )
-
-    device = TOTPDevice.objects.filter(
-        user=request.user,
-        confirmed=False,
-    ).first()
-    if device is None:
-        device = TOTPDevice.objects.create(
-            user=request.user,
-            name="Cyber Shield authenticator",
-            confirmed=False,
-        )
-
-    error = ""
-    if request.method == "POST":
-        token = request.POST.get("otp_token", "").strip()
-        if device.verify_token(token):
-            device.confirmed = True
-            device.save(update_fields=["confirmed"])
-            AdminActivity.objects.create(
-                user=request.user.get_username(),
-                action="mfa_enrolled",
-                object_type="auth.user",
-                object_id=str(request.user.pk),
-                ip_address=request.META.get("REMOTE_ADDR") or None,
-            )
-            messages.success(request, "Authenticator MFA is enabled for your account.")
-            return redirect("dashboard:mfa-enroll")
-        error = "That code could not be verified. Try the current code from your authenticator."
-
-    return render(
-        request,
-        "admin_dashboard/mfa_enroll.html",
-        {
-            "section_title": "Authenticator MFA",
-            "enrolled": False,
-            "config_url": device.config_url,
-            "secret": b32encode(device.bin_key).decode("ascii").rstrip("="),
-            "error": error,
         },
     )

@@ -10,7 +10,6 @@ class SecurityPolicyForm(forms.ModelForm):
             "max_failed_login_attempts",
             "login_lockout_minutes",
             "session_timeout_minutes",
-            "mfa_required",
         )
 
     def clean_password_min_length(self):
@@ -24,6 +23,3 @@ class SecurityPolicyForm(forms.ModelForm):
         if value < 5:
             raise forms.ValidationError("Session timeout cannot be shorter than 5 minutes.")
         return value
-
-    def clean_mfa_required(self):
-        return self.cleaned_data["mfa_required"]

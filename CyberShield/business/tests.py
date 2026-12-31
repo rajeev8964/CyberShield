@@ -17,7 +17,10 @@ from .models import (
     Client,
     ClientFeedback,
     Enquiry,
+    Expense,
+    Invoice,
     MeetingRequest,
+    Payment,
     Project,
     ProjectDocument,
     SecurityReport,
@@ -424,17 +427,55 @@ class AdminDashboardTests(TestCase):
             name="On hold",
             status=Project.Status.ON_HOLD,
         )
+        invoice = Invoice.objects.create(
+            number="DASHBOARD-001",
+            client=client,
+            total_amount="1000.00",
+        )
+        Payment.objects.create(invoice=invoice, amount="400.00")
+        Expense.objects.create(description="Hosting", amount="100.00")
 
-        response = self.client.get(reverse("dashboard:index"))
+        response = self.client.get(reverse("admin:index"))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["counts"]["clients"], 1)
         self.assertEqual(response.context["counts"]["new_requests"], 1)
+        self.assertEqual(response.context["counts"]["new_enquiries"], 1)
         self.assertEqual(response.context["counts"]["enquiries"], 1)
+        self.assertEqual(response.context["counts"]["new_projects"], 1)
         self.assertEqual(response.context["counts"]["pending_projects"], 1)
         self.assertEqual(response.context["counts"]["active_projects"], 1)
         self.assertEqual(response.context["counts"]["completed_projects"], 1)
         self.assertEqual(response.context["counts"]["on_hold_projects"], 1)
+        self.assertEqual(response.context["counts"]["total_revenue"], 400)
+        self.assertEqual(response.context["counts"]["pending_payments"], 600)
+        self.assertEqual(response.context["counts"]["total_expenses"], 100)
+        self.assertEqual(response.context["counts"]["net_recorded_profit"], 300)
+        self.assertContains(response, "Net Recorded Profit")
+
+    def test_superuser_with_no_business_records_sees_complete_dashboard_navigation(self):
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 200)
+        for label in (
+            "Total Clients",
+            "New Projects",
+            "Active Projects",
+            "Completed Projects",
+            "Pending Requests",
+            "New Enquiries",
+            "Total Revenue Received",
+            "Pending Payments",
+            "Total Expenses",
+            "Net Recorded Profit",
+            "Team Management",
+            "Task Management",
+            "Security Assessments",
+            "Activity Logs",
+            "Users",
+            "Groups",
+        ):
+            self.assertContains(response, label)
+        self.assertNotContains(response, "Dashboard access is limited")
 
     def test_feedback_approval_requires_verification_and_consent(self):
         feedback = ClientFeedback.objects.create(
@@ -486,8 +527,9 @@ class AdminDashboardTests(TestCase):
             is_staff=True,
         )
         self.client.force_login(restricted)
-        response = self.client.get(reverse("dashboard:index"))
-        self.assertEqual(response.status_code, 403)
+        response = self.client.get(reverse("dashboard:index"), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Dashboard access is limited")
 
     def test_accepted_enquiry_converts_only_once(self):
         enquiry = self.create_enquiry(status=Enquiry.Status.ACCEPTED)

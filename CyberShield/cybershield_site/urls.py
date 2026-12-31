@@ -165,6 +165,10 @@ urlpatterns = [
         name="private-download",
     ),
     path("api/", include("business.urls")),
+    path(
+        "admin/dashboard",
+        RedirectView.as_view(pattern_name="admin:index", permanent=False),
+    ),
     path("admin/dashboard/", include("business.dashboard_urls")),
     path("admin/", admin_index),
     path("admin/", admin.site.urls),

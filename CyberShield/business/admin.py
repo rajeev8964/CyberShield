@@ -47,12 +47,6 @@ admin.site.login_form = AdminAuthenticationForm
 
 
 class ProtectedUserAdmin(UserAdmin):
-    list_display = UserAdmin.list_display + ("mfa_enabled",)
-
-    @admin.display(boolean=True, description="MFA enabled")
-    def mfa_enabled(self, obj):
-        return obj.totpdevice_set.filter(confirmed=True).exists()
-
     def has_module_permission(self, request):
         return request.user.is_superuser
 

@@ -126,9 +126,6 @@
                 <span>Settings</span>
             </a>
             {% endif %}
-            <a href="{% url 'dashboard:mfa-enroll' %}" class="{% if request.resolver_match.url_name == 'mfa-enroll' %}active{% endif %}">
-                <span>Authenticator MFA</span>
-            </a>
             {% if request.user.is_superuser %}
             <a href="{% url 'dashboard:security-policy' %}" class="{% if request.resolver_match.url_name == 'security-policy' %}active{% endif %}">
                 <span>Security Policy</span>

@@ -4,7 +4,6 @@ import hmac
 from datetime import timedelta
 from smtplib import SMTPException
 
-from django import forms
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm
@@ -14,8 +13,6 @@ from django.db import transaction
 from django.template import loader
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
-from django_otp.plugins.otp_totp.models import TOTPDevice
-
 from business.models import AdminActivity
 from .email_backend import EmailDeliveryError
 from .models import AdminLoginThrottle, SecurityPolicy
@@ -124,20 +121,6 @@ class AdminAuthenticationForm(AuthenticationForm):
                 "class": "auth-input",
             }
         )
-        self.fields["otp_token"] = forms.CharField(
-            required=False,
-            label="Authenticator code",
-            max_length=6,
-            widget=forms.TextInput(
-                attrs={
-                    "autocomplete": "one-time-code",
-                    "inputmode": "numeric",
-                    "placeholder": "6-digit code (if enrolled)",
-                    "class": "auth-input",
-                }
-            ),
-        )
-
     def clean(self):
         username = self.cleaned_data.get("username")
         password = self.cleaned_data.get("password")
@@ -174,15 +157,6 @@ class AdminAuthenticationForm(AuthenticationForm):
                 params={"username": self.username_field.verbose_name},
             )
         self.confirm_login_allowed(self.user_cache)
-        devices = TOTPDevice.objects.filter(user=self.user_cache, confirmed=True)
-        if devices.exists():
-            token = self.cleaned_data.get("otp_token", "")
-            if not token or not any(device.verify_token(token) for device in devices):
-                _record_login_event(self.request, username, False)
-                raise ValidationError(
-                    "Enter a valid authenticator code.",
-                    code="invalid_mfa_token",
-                )
         _clear_login_limit(self.request, username)
         _record_login_event(self.request, username, True, self.user_cache)
         return self.cleaned_data

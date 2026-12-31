@@ -31,7 +31,6 @@ class SecurityPolicy(models.Model):
         default=30,
         validators=[MinValueValidator(5), MaxValueValidator(240)],
     )
-    mfa_required = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

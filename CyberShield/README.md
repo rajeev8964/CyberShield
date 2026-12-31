@@ -14,22 +14,18 @@ py -3 -m venv ..\.venv
 
 & '..\.venv\Scripts\python.exe' -m pip install -r requirements.txt
 & '..\.venv\Scripts\python.exe' manage.py migrate
-& '..\.venv\Scripts\python.exe' manage.py create_owner
-& '..\.venv\Scripts\python.exe' manage.py create_admin_account
 ```
 
-`create_owner` creates only `rathorrajeev089@gmail.com`; it prompts for the initial password twice without echoing it. Use a unique password. Django validates and hashes it. There is no public admin registration.
+Do not run account-creation commands against an existing database. The compatibility commands `create_owner` and `create_admin_account` only verify/provision the configured founder account; they do not create accounts or change passwords. Both are dry-run by default; pass `--apply` only after verifying the exact account against the intended database and obtaining owner approval.
 
-`create_admin_account` creates only the authorized `rriscrazy@gmail.com` staff account, stores the name and Founder & CEO title, and never promotes an existing non-staff account. Enter the initial password privately at its hidden terminal prompts. If the account already exists, the command makes no changes.
-
-The least-privilege owner business group remains available for installations that do not grant full superuser access. To grant the verified founder Django superuser access, use the separate explicit provisioning command. It matches username, email, and full name; by default it is a dry run. The optional `--require-mfa` forces active staff to enroll an authenticator before accessing other admin pages:
+To provision the verified existing founder account as a Django superuser, use either compatibility command or the explicit command. They match username, email, and full name; by default they are dry runs:
 
 ```powershell
-& '..\.venv\Scripts\python.exe' manage.py promote_founder_superuser
-& '..\.venv\Scripts\python.exe' manage.py promote_founder_superuser --apply --require-mfa
+& '..\.venv\Scripts\python.exe' manage.py create_admin_account
+& '..\.venv\Scripts\python.exe' manage.py create_admin_account --apply
 ```
 
-The command never creates an account, changes a password, or edits profile data. It records the privilege change in the immutable application activity log. This workspace's local SQLite account was identity-verified and promoted with MFA enrollment required; no production database was accessed or changed. The founder must enroll an authenticator at `/admin/dashboard/mfa/` on first admin access before reaching other admin pages.
+The commands verify the exact founder username, email, and full name. They never create an account, change a password, or edit profile data. An applied privilege change is recorded in the application activity log. Review the dry-run identity result and obtain owner approval before using `--apply`.
 
 Django Groups and model permissions are the configurable role system. Additive migrations create empty starter groups (Project Manager, Developer, Security Tester, Team Manager, Finance Manager, Digital Marketing Manager, Staff, Read-Only User, and Admin); a Super Admin configures each group's permissions in **Admin → Groups**. Starter groups deliberately receive no permissions automatically. Only superusers can administer user accounts, groups, or permissions. The admin prevents demotion, suspension, or deletion of the last active superuser.
 
@@ -46,7 +42,16 @@ Alternatively, double-click `start_server.bat` after installing dependencies and
 - Admin login: <http://127.0.0.1:8000/admin/login/>
 - Admin dashboard: <http://127.0.0.1:8000/admin/>
 
-`/admin/login` redirects to the slash-terminated login route. The dashboard requires an active staff account. Authenticator TOTP is supported: an enrolled account must provide its six-digit code at login, and the MFA-required policy routes unenrolled staff to enrollment. The Super Admin can configure minimum password length (12+), failed-login limit, lockout duration, session timeout, and whether staff MFA enrollment is required. CSRF, secure password hashing, HTTPS/cookie protections, authorization, and the last-superuser guard are not disableable from this panel.
+`/admin/login` redirects to the slash-terminated login route. Successful username/password authentication goes directly to the branded dashboard at `/admin/`; `/admin/dashboard/` redirects there for compatibility. Login throttling, password hashing, secure sessions, CSRF, HTTPS/cookie protections, authorization, and the last-superuser guard remain enabled. MFA enrollment and OTP challenges are retired from the normal login flow.
+
+Existing TOTP enrollment records are not deleted by schema migrations. To inspect and revoke only those records, use the command's dry run first:
+
+```powershell
+& '..\.venv\Scripts\python.exe' manage.py revoke_totp_devices
+& '..\.venv\Scripts\python.exe' manage.py revoke_totp_devices --apply
+```
+
+The apply operation deletes only Django OTP TOTP device records and adds an audit entry; it does not delete users, passwords, security-policy settings, or business data. Back up the target database and obtain owner approval before running it against production. The Django OTP app remains installed to support this controlled cleanup; no OTP enrollment or verification screen is available.
 
 ## Database and private files
 
@@ -86,8 +91,8 @@ The dashboard derives counts and revenue from stored rows; an empty database sho
 - Security audit tracking and severity/remediation status.
 - Private PDF reports, project documents, and resumes. Files are stored outside the website root and downloads require an authenticated staff session.
 - Internship applications, service directory, pricing records, blog drafts, portfolio, case studies, FAQs, legal pages, company profile, and SEO records.
-- Admin model changes, successful/failed login attempts, role/user changes, MFA enrollment, and security policy changes are logged. Audit entries cannot be edited or deleted through Django Admin.
-- Authenticator device secrets are kept in the application database; protect database access and backups as sensitive authentication material.
+- Admin model changes, successful/failed login attempts, role/user changes, and security policy changes are logged. Audit entries cannot be edited or deleted through Django Admin.
+- Legacy authenticator device secrets may remain in the database until `revoke_totp_devices --apply` is run after backup and approval; protect database access and backups as sensitive authentication material.
 
 The existing service directory is seeded from the current public page, and the Contact page reads active service options from Django. The Contact form now submits to a CSRF-protected endpoint, validates server-side, rate-limits submissions, prevents retries with an idempotency key, creates database records and admin notifications, and leaves consultations pending confirmation. Security audit requests require a target URL and authorization; no security testing is triggered.
 
@@ -105,7 +110,7 @@ For Resend over HTTPS, verify a sending domain with Resend, then set `EMAIL_BACK
 
 The Render Blueprint selects Resend and declares `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` as manual secret/environment values; complete both in the Render service's **Environment** settings. For Gmail SMTP instead, change `EMAIL_BACKEND` to `django.core.mail.backends.smtp.EmailBackend` and provide the Gmail values above. Mark `RESEND_API_KEY` or `EMAIL_HOST_PASSWORD` secret and never commit it. Set `PASSWORD_RESET_TIMEOUT=900`. `EMAIL_BACKEND` takes precedence; `DJANGO_EMAIL_BACKEND` remains a legacy alias. An unset API key or sender leaves recovery pending and sends nothing. Reset links use the validated request host and HTTPS proxy settings, so the public Render/custom domain must be configured and HTTPS-enabled. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
 
-The Render startup command runs migrations and starts Gunicorn. It does not create accounts, grant model permissions, or promote an account to superuser. Provision or elevate a production account only as a separate, controlled operation after owner approval and identity verification against the intended production database. The `promote_founder_superuser` command matches the configured founder username, email, and full name, preserves the existing password, and audits the privilege change; use its dry-run first, then `--apply --require-mfa` only after approval. Never add account or privilege provisioning to unattended deployment startup. `create_admin_account` remains available for an explicitly approved one-time initial setup; it must not be used as a deployment hook.
+The Render startup command runs migrations and starts Gunicorn. It does not create accounts, grant model permissions, or promote an account to superuser. Provision or elevate a production account only as a separate, controlled operation after owner approval, identity verification, and a verified backup against the intended production database. Run `create_admin_account` without `--apply` first, then use `--apply` only after approval. Never add account or privilege provisioning to unattended deployment startup.
 
 ## Render deployment
 
@@ -162,4 +167,4 @@ Run focused backend tests:
 & '..\.venv\Scripts\python.exe' manage.py test admin_security business
 ```
 
-The tests cover owner provisioning dry-run/apply and identity checks, password preservation, last-superuser protection, user/group authorization, TOTP enrollment and login challenges, configurable session/lockout/password controls, audit immutability, reset tokens, CSRF, contact persistence/idempotency, private report access, and dashboard data.
+The tests cover owner provisioning dry-run/apply and identity checks, password preservation, last-superuser protection, user/group authorization, password-only admin login, TOTP retirement, configurable session/lockout/password controls, audit immutability, reset tokens, CSRF, contact persistence/idempotency, private report access, and dashboard data.

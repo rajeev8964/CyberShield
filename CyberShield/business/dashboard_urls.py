@@ -1,13 +1,12 @@
 from django.urls import path
+from django.views.generic.base import RedirectView
 
 from .dashboard_views import (
     client_form,
     client_list,
     convert_enquiry_to_project,
-    dashboard,
     feedback_detail,
     feedback_list,
-    mfa_enroll_view,
     enquiry_detail,
     enquiry_list,
     project_create,
@@ -21,7 +20,11 @@ from .dashboard_views import (
 app_name = "dashboard"
 
 urlpatterns = [
-    path("", dashboard, name="index"),
+    path(
+        "",
+        RedirectView.as_view(pattern_name="admin:index", permanent=False),
+        name="index",
+    ),
     path("clients/", client_list, name="client-list"),
     path("clients/add/", client_form, name="client-add"),
     path("clients/<int:pk>/", client_form, name="client-detail"),
@@ -45,5 +48,4 @@ urlpatterns = [
     path("projects/detail/<int:pk>/", project_detail, name="project-detail"),
     path("settings/", settings_view, name="settings"),
     path("security/", security_policy_view, name="security-policy"),
-    path("mfa/", mfa_enroll_view, name="mfa-enroll"),
 ]

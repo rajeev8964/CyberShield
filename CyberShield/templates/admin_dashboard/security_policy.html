@@ -13,7 +13,6 @@
     <article class="panel">
         <h2>Authentication and Administration</h2>
         <ul class="settings-list">
-            <li><span>Multi-factor authentication</span><strong>{% if policy.mfa_required %}Required{% else %}Optional{% endif %}</strong></li>
             <li><span>Login throttling</span><strong>Enabled · {{ policy.max_failed_login_attempts }} attempts</strong></li>
             <li><span>Account lockout</span><strong>{{ policy.login_lockout_minutes }} minutes</strong></li>
             <li><span>Session timeout</span><strong>{{ policy.session_timeout_minutes }} minutes</strong></li>
@@ -21,7 +20,6 @@
             <li><span>Role groups and permissions</span><a href="{% url 'admin:auth_group_changelist' %}">Manage roles</a></li>
             <li><span>Immutable audit history</span><a href="{% url 'admin:business_adminactivity_changelist' %}">View activity log</a></li>
         </ul>
-        <p><a class="button" href="{% url 'dashboard:mfa-enroll' %}">Enroll authenticator</a></p>
     </article>
 </section>
 {% endblock %}

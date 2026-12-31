@@ -48,13 +48,6 @@
                 {% endfor %}
             </div>
             <div class="field">
-                <label for="{{ form.otp_token.id_for_label }}">{{ form.otp_token.label }}</label>
-                {{ form.otp_token }}
-                {% for error in form.otp_token.errors %}
-                    <span class="field-error">{{ error }}</span>
-                {% endfor %}
-            </div>
-            <div class="field">
                 <div class="label-row">
                     <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
                     <a href="{% url 'admin_password_reset' %}">Forgot password?</a>
