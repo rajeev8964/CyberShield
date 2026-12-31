@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from cybershield_site import urls
@@ -58,3 +58,34 @@ class NewYearPopupLoadingTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "new-year-2027/popup.js")
+
+
+class CrawlerIndexingHeadersTests(TestCase):
+    def test_admin_and_api_responses_are_not_indexed(self):
+        for path in ("/admin/login/", "/api/services/"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response["X-Robots-Tag"],
+                    "noindex, nofollow, noarchive",
+                )
+
+    def test_public_homepage_remains_indexable(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("X-Robots-Tag", response)
+
+
+class PublicAssetTests(SimpleTestCase):
+    def test_optimized_webp_images_are_served_and_cacheable(self):
+        for path in ("/shield.webp", "/rajeev-rathour.webp"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], "image/webp")
+                self.assertIn("max-age=86400", response["Cache-Control"])
+                response.close()

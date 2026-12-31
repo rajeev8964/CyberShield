@@ -25,7 +25,9 @@ SITE_FILES = {
     "contact.html": "contact.html",
     "logo.svg": "logo.svg",
     "shield.png": "shield.png",
+    "shield.webp": "shield.webp",
     "rajeev-rathour.png": "rajeev-rathour.png",
+    "rajeev-rathour.webp": "rajeev-rathour.webp",
     "vinit-jatola-profile.webp": "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp": "vaibhav-shukla-profile.webp",
 }
@@ -33,7 +35,9 @@ SITE_FILES = {
 IMAGE_FILES = {
     "logo.svg",
     "shield.png",
+    "shield.webp",
     "rajeev-rathour.png",
+    "rajeev-rathour.webp",
     "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp",
 }
@@ -65,7 +69,13 @@ def serve_site_file(request, filename):
 
     content_type = (
         "image/webp"
-        if filename in {"vinit-jatola-profile.webp", "vaibhav-shukla-profile.webp"}
+        if filename
+        in {
+            "shield.webp",
+            "rajeev-rathour.webp",
+            "vinit-jatola-profile.webp",
+            "vaibhav-shukla-profile.webp",
+        }
         else None
     )
     if filename == "index.html" and _new_year_popup_should_load():

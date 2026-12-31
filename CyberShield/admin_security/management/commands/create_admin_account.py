@@ -1,4 +1,5 @@
 import os
+import sys
 from getpass import getpass
 
 from django.contrib.auth import get_user_model
@@ -57,6 +58,10 @@ class Command(BaseCommand):
             return
 
         if not password:
+            if not sys.stdin.isatty():
+                raise CommandError(
+                    "CYBERSHIELD_ADMIN_PASSWORD is required when input is non-interactive."
+                )
             password = getpass("Set the initial admin password (input hidden): ")
             confirmation = getpass("Confirm the admin password (input hidden): ")
             if not password or password != confirmation:

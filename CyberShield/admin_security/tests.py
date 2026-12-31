@@ -25,6 +25,21 @@ from .models import AdminLoginThrottle
 from .views import email_delivery_state
 
 
+class AdminAccountBootstrapTests(TestCase):
+    def test_non_interactive_bootstrap_requires_admin_password_setting(self):
+        with patch.dict("os.environ", {"CYBERSHIELD_ADMIN_PASSWORD": ""}):
+            with patch(
+                "admin_security.management.commands.create_admin_account.sys.stdin"
+            ) as stdin:
+                stdin.isatty.return_value = False
+                with self.assertRaisesRegex(
+                    CommandError, "CYBERSHIELD_ADMIN_PASSWORD is required"
+                ):
+                    call_command("create_admin_account", stdout=StringIO())
+
+        self.assertFalse(get_user_model().objects.filter(is_staff=True).exists())
+
+
 class OwnerPermissionCommandTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user(
@@ -112,12 +127,14 @@ class OwnerPermissionCommandTests(TestCase):
 
 
 class AdminAuthenticationTests(TestCase):
+    OWNER_TEST_PASSWORD = "Mr#8964076171!"
+
     @classmethod
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_superuser(
             username="rathorrajeev089@gmail.com",
             email="rathorrajeev089@gmail.com",
-            password="Mr#8964076171!",
+            password=cls.OWNER_TEST_PASSWORD,
         )
 
     def test_admin_index_redirects_unauthenticated_user_to_login(self):
@@ -170,7 +187,7 @@ class AdminAuthenticationTests(TestCase):
             "/admin/login/",
             {
                 "username": self.owner.email,
-                "password": "Mr#8964076171!",
+                "password": self.OWNER_TEST_PASSWORD,
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -198,7 +215,7 @@ class AdminAuthenticationTests(TestCase):
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(
             "/admin/login/",
-            {"username": self.owner.username, "password": "Mr#8964076171!"},
+            {"username": self.owner.username, "password": self.OWNER_TEST_PASSWORD},
         )
         self.assertEqual(login.status_code, 302)
         admin_index = self.client.get("/admin/")
@@ -285,7 +302,7 @@ class AdminAuthenticationTests(TestCase):
         existing_session = Client()
         existing_session.post(
             "/admin/login/",
-            {"username": self.owner.username, "password": "Mr#8964076171!"},
+            {"username": self.owner.username, "password": self.OWNER_TEST_PASSWORD},
         )
         self.assertEqual(existing_session.get("/admin/").status_code, 200)
         self.owner.refresh_from_db()
@@ -314,8 +331,8 @@ class AdminAuthenticationTests(TestCase):
         unchanged = self.client.post(
             confirm_url,
             {
-                "new_password1": "Secure-test-Password-928!",
-                "new_password2": "Secure-test-Password-928!",
+                "new_password1": self.OWNER_TEST_PASSWORD,
+                "new_password2": self.OWNER_TEST_PASSWORD,
             },
             secure=True,
             HTTP_HOST="cybershield.test",
@@ -340,7 +357,7 @@ class AdminAuthenticationTests(TestCase):
         self.assertFalse(
             existing_session.login(
                 username=self.owner.username,
-                password="Mr#8964076171!",
+                password=self.OWNER_TEST_PASSWORD,
             )
         )
         self.assertTrue(
