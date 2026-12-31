@@ -81,7 +81,11 @@ class CrawlerIndexingHeadersTests(TestCase):
 
 class PublicAssetTests(SimpleTestCase):
     def test_optimized_webp_images_are_served_and_cacheable(self):
-        for path in ("/shield.webp", "/rajeev-rathour.webp"):
+        for path in (
+            "/shield.webp",
+            "/rajeev-rathour.webp",
+            "/vaishnavi-tour-and-travels.webp",
+        ):
             with self.subTest(path=path):
                 response = self.client.get(path)
 

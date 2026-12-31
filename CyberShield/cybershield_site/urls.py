@@ -30,6 +30,7 @@ SITE_FILES = {
     "rajeev-rathour.webp": "rajeev-rathour.webp",
     "vinit-jatola-profile.webp": "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp": "vaibhav-shukla-profile.webp",
+    "vaishnavi-tour-and-travels.webp": "vaishnavi-tour-and-travels.webp",
 }
 
 IMAGE_FILES = {
@@ -40,6 +41,7 @@ IMAGE_FILES = {
     "rajeev-rathour.webp",
     "vinit-jatola-profile.webp",
     "vaibhav-shukla-profile.webp",
+    "vaishnavi-tour-and-travels.webp",
 }
 
 NEW_YEAR_POPUP_DISABLES_AT = datetime(
@@ -75,6 +77,7 @@ def serve_site_file(request, filename):
             "rajeev-rathour.webp",
             "vinit-jatola-profile.webp",
             "vaibhav-shukla-profile.webp",
+            "vaishnavi-tour-and-travels.webp",
         }
         else None
     )
