@@ -180,7 +180,7 @@ class OwnerPermissionCommandTests(TestCase):
 class FounderSuperuserProvisioningTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user(
-            username="rriscrazy@gmail.com",
+            username="rriscrazy@gmail",
             email="rriscrazy@gmail.com",
             first_name="Rajeev",
             last_name="Rathour",
@@ -195,6 +195,7 @@ class FounderSuperuserProvisioningTests(TestCase):
         call_command("promote_founder_superuser", stdout=output)
         self.owner.refresh_from_db()
         self.assertIn("Dry run", output.getvalue())
+        self.assertIn("rriscrazy@gmail (rriscrazy@gmail.com)", output.getvalue())
         self.assertFalse(self.owner.is_active)
         self.assertFalse(self.owner.is_staff)
         self.assertFalse(self.owner.is_superuser)
@@ -234,6 +235,19 @@ class FounderSuperuserProvisioningTests(TestCase):
         self.owner.refresh_from_db()
         self.assertFalse(self.owner.is_active)
         self.assertFalse(self.owner.is_staff)
+        self.assertFalse(self.owner.is_superuser)
+
+    def test_duplicate_founder_emails_are_rejected(self):
+        get_user_model().objects.create_user(
+            username="duplicate-founder-login",
+            email="rriscrazy@gmail.com",
+            first_name="Rajeev",
+            last_name="Rathour",
+            password="Unrelated-Password-491!",
+        )
+        with self.assertRaisesRegex(CommandError, "Exactly one account"):
+            call_command("promote_founder_superuser", "--apply", stdout=StringIO())
+        self.owner.refresh_from_db()
         self.assertFalse(self.owner.is_superuser)
 
 

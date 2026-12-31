@@ -25,7 +25,7 @@ To provision the verified existing founder account as a Django superuser, use ei
 & '..\.venv\Scripts\python.exe' manage.py create_admin_account --apply
 ```
 
-The commands verify the exact founder username, email, and full name. They never create an account, change a password, or edit profile data. An applied privilege change is recorded in the application activity log. Review the dry-run identity result and obtain owner approval before using `--apply`.
+The commands require exactly one account with the configured founder email and full name; the dry run reports the actual stored username. They never create an account, change a password, or edit profile data. An applied privilege change is recorded in the application activity log. Review the dry-run identity result and obtain owner approval before using `--apply`.
 
 Django Groups and model permissions are the configurable role system. Additive migrations create empty starter groups (Project Manager, Developer, Security Tester, Team Manager, Finance Manager, Digital Marketing Manager, Staff, Read-Only User, and Admin); a Super Admin configures each group's permissions in **Admin → Groups**. Starter groups deliberately receive no permissions automatically. Only superusers can administer user accounts, groups, or permissions. The admin prevents demotion, suspension, or deletion of the last active superuser.
 
