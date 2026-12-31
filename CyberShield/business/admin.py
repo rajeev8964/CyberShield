@@ -126,7 +126,7 @@ class InvoiceInline(admin.TabularInline):
 
 @admin.register(Client)
 class ClientAdmin(AuditedModelAdmin):
-    list_display = ("name", "company", "email", "status", "project_count", "created_at")
+    list_display = ("client_id", "name", "company", "email", "status", "project_count", "created_at")
     list_filter = ("status", "created_at")
     search_fields = ("name", "company", "email", "phone")
     actions = ("archive_clients",)
@@ -214,6 +214,7 @@ class CallbackRequestAdmin(AuditedModelAdmin):
 @admin.register(Project)
 class ProjectAdmin(AuditedModelAdmin):
     list_display = (
+        "project_code",
         "name",
         "client",
         "service_category",

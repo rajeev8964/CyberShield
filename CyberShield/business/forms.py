@@ -67,6 +67,7 @@ class ClientDashboardForm(forms.ModelForm):
     class Meta:
         model = Client
         fields = (
+            "client_id",
             "name",
             "company",
             "email",
@@ -115,13 +116,35 @@ class ClientFeedbackDashboardForm(forms.ModelForm):
 
 
 class ProjectDashboardForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field_name in (
+            "project_code",
+            "budget",
+            "advance_payment",
+            "pending_payment",
+            "commercial_status",
+            "github_url",
+            "demo_url",
+            "production_url",
+        ):
+            self.fields[field_name].required = False
+
     class Meta:
         model = Project
         fields = (
+            "project_code",
             "client",
             "name",
             "requirements",
             "service_category",
+            "budget",
+            "advance_payment",
+            "pending_payment",
+            "commercial_status",
+            "github_url",
+            "demo_url",
+            "production_url",
             "status",
             "progress",
             "start_date",

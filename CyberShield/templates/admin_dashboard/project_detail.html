@@ -4,7 +4,7 @@
     <section class="panel">
         <h2>Project Details</h2>
         <dl class="details">
-            <dt>Project ID</dt><dd>#{{ project.pk }}</dd>
+            <dt>Project ID</dt><dd>{{ project.project_code|default:project.pk }}</dd>
             <dt>Project Name</dt><dd>{{ project.name }}</dd>
             <dt>Client</dt><dd>{{ project.client }}</dd>
             <dt>Service Type</dt><dd>{{ project.get_service_category_display }}</dd>
@@ -13,6 +13,11 @@
             <dt>Deadline</dt><dd>{{ project.deadline|date:"d M Y"|default:"—" }}</dd>
             <dt>Progress</dt><dd><progress max="100" value="{{ project.progress }}">{{ project.progress }}%</progress> {{ project.progress }}%</dd>
             <dt>Status</dt><dd><span class="status status-{{ project.status }}">{{ project.get_status_display }}</span></dd>
+            <dt>Commercial Status</dt><dd>{{ project.commercial_status|default:"Not specified" }}</dd>
+            <dt>Project Value</dt><dd>{% if project.budget %}₹{{ project.budget }}{% else %}—{% endif %}</dd>
+            <dt>Advance Payment</dt><dd>₹{{ project.advance_payment|floatformat:2 }}</dd>
+            <dt>Pending Payment</dt><dd>₹{{ project.pending_payment|floatformat:2 }}</dd>
+            {% if project.demo_url %}<dt>Demo Website</dt><dd><a href="{{ project.demo_url }}" target="_blank" rel="noopener noreferrer">Open Demo Website</a></dd>{% endif %}
         </dl>
     </section>
     <section class="panel">

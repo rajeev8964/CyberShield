@@ -1,9 +1,9 @@
 :root {
-    --navy: #07111f;
-    --navy-soft: #0d1b2f;
-    --panel: #102238;
-    --panel-border: #1b3a55;
-    --cyan: #22d3ee;
+    --navy: #0B1120;
+    --navy-soft: #111827;
+    --panel: #151F30;
+    --panel-border: #243449;
+    --cyan: #22D3EE;
     --cyan-soft: #67e8f9;
     --text: #e7f6fb;
     --muted: #8fb3c5;
@@ -64,6 +64,21 @@ main { padding: 26px; animation: page-in .25s ease both; }
 .metric-card span { color: var(--muted); font-size: 13px; }
 .metric-card strong { margin-top: 8px; font-size: 30px; }
 .panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.chart-grid { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.chart-grid canvas { width: 100%; display: block; }
+.view-toggle { display: flex; gap: 8px; margin-bottom: 14px; }
+.view-button { border: 1px solid var(--panel-border) !important; background: var(--panel) !important; color: var(--text) !important; }
+.view-button.active { background: var(--cyan) !important; color: #07111f !important; }
+.kanban-board { display: none; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.kanban-board.visible { display: grid; }
+.kanban-column { min-height: 180px; padding: 14px; background: var(--navy-soft); border: 1px solid var(--panel-border); border-radius: 12px; }
+.kanban-column h2 { font-size: 14px; color: var(--muted); }
+.kanban-card { display: block; margin-top: 10px; padding: 12px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; }
+.kanban-card strong, .kanban-card small { display: block; }
+.kanban-card small { color: var(--muted); margin: 5px 0; }
+.muted { color: var(--muted); font-size: 12px; }
+.record-list small { display: block; color: var(--muted); margin-top: 3px; }
+.record-list time { color: var(--muted); white-space: nowrap; }
 .panel { margin-bottom: 20px; padding: 20px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; box-shadow: 0 12px 30px var(--shadow); }
 .panel h2 { margin-top: 0; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; }

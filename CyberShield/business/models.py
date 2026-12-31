@@ -116,6 +116,7 @@ class Client(models.Model):
         INACTIVE = "inactive", "Inactive"
         ARCHIVED = "archived", "Archived"
 
+    client_id = models.CharField(max_length=30, unique=True, blank=True)
     name = models.CharField(max_length=160)
     company = models.CharField(max_length=160, blank=True)
     email = models.EmailField(blank=True)
@@ -130,6 +131,12 @@ class Client(models.Model):
 
     class Meta:
         ordering = ["name", "company"]
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if not self.client_id:
+            self.client_id = f"CS-C-{self.pk:05d}"
+            type(self).objects.filter(pk=self.pk).update(client_id=self.client_id)
 
     def __str__(self):
         return self.company or self.name
@@ -304,6 +311,7 @@ class Project(models.Model):
         PENDING = "pending", "Pending"
         ACTIVE = "active", "Active"
         IN_PROGRESS = "in_progress", "In progress"
+        DEMO_READY = "demo_ready", "Demo Ready"
         UNDER_REVIEW = "under_review", "Under review"
         ON_HOLD = "on_hold", "On hold"
         COMPLETED = "completed", "Completed"
@@ -336,6 +344,7 @@ class Project(models.Model):
         on_delete=models.SET_NULL,
         related_name="project",
     )
+    project_code = models.CharField(max_length=30, unique=True, blank=True)
     name = models.CharField(max_length=180)
     requirements = models.TextField(blank=True)
     service_category = models.CharField(
@@ -350,6 +359,22 @@ class Project(models.Model):
         blank=True,
         validators=[MinValueValidator(Decimal("0.00"))],
     )
+    advance_payment = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    pending_payment = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    commercial_status = models.CharField(max_length=120, blank=True)
+    github_url = models.URLField(max_length=500, blank=True)
+    demo_url = models.URLField(max_length=500, blank=True)
+    production_url = models.URLField(max_length=500, blank=True)
     payment_status = models.CharField(
         max_length=12,
         choices=PaymentStatus.choices,
@@ -374,6 +399,9 @@ class Project(models.Model):
         ordering = ["deadline", "name"]
 
     def save(self, *args, **kwargs):
+        if not self.project_code:
+            next_number = (type(self).objects.count() + 1)
+            self.project_code = f"CS-{timezone.now():%Y}-{next_number:03d}"
         previous_status = None
         update_fields = kwargs.get("update_fields")
         if self.pk:

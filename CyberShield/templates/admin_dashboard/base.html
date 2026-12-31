@@ -20,7 +20,7 @@
         </div>
         <nav aria-label="Admin navigation">
             <a href="{% url 'admin:index' %}" class="{% if request.resolver_match.url_name == 'index' %}active{% endif %}">
-                <span>Dashboard</span>
+                <span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span>
             </a>
             <details open>
                 <summary>Clients</summary>
@@ -62,6 +62,29 @@
                 <a href="{% url 'dashboard:project-list-status' 'on_hold' %}">On Hold Projects</a>
                 <a href="{% url 'dashboard:project-list-status' 'cancelled' %}">Cancelled Projects</a>
             </details>
+            <details>
+                <summary>Operations</summary>
+                <a href="{% url 'admin:business_employee_changelist' %}">Team Management</a>
+                <a href="{% url 'admin:business_employeetask_changelist' %}">Task Management</a>
+                <a href="{% url 'admin:business_securityreport_changelist' %}">Security Assessments</a>
+                <a href="{% url 'admin:business_projectdocument_changelist' %}">Documents and Reports</a>
+            </details>
+            <details>
+                <summary>Finance</summary>
+                <a href="{% url 'admin:business_invoice_changelist' %}">Invoices and Quotations</a>
+                <a href="{% url 'admin:business_payment_changelist' %}">Payments</a>
+                <a href="{% url 'admin:business_expense_changelist' %}">Expenses</a>
+            </details>
+            <details>
+                <summary>Services and Content</summary>
+                <a href="{% url 'admin:business_serviceentry_changelist' %}">Service Management</a>
+                <a href="{% url 'admin:business_pricingentry_changelist' %}">Pricing</a>
+                <a href="{% url 'admin:business_portfolioentry_changelist' %}">Portfolio</a>
+                <a href="{% url 'admin:business_companyprofile_changelist' %}">Website Content</a>
+            </details>
+            <a href="{% url 'admin:business_adminactivity_changelist' %}">
+                <span>Activity Logs</span>
+            </a>
             <a href="{% url 'dashboard:settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
                 <span>Settings</span>
             </a>

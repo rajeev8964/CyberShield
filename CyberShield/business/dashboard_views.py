@@ -1,3 +1,4 @@
+from datetime import timedelta
 from smtplib import SMTPException
 
 from django.conf import settings
@@ -7,7 +8,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import permission_required
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -21,7 +22,16 @@ from .forms import (
     ProjectDashboardForm,
     ProjectDocumentDashboardForm,
 )
-from .models import Client, ClientFeedback, Enquiry, Project
+from .models import (
+    AdminActivity,
+    Client,
+    ClientFeedback,
+    EmployeeTask,
+    Enquiry,
+    Invoice,
+    Payment,
+    Project,
+)
 
 
 def _dashboard_permissions(view):
@@ -39,10 +49,33 @@ def _dashboard_permissions(view):
 
 
 def _dashboard_context():
+    today = timezone.localdate()
+    thirty_days = today + timedelta(days=30)
+    revenue = Payment.objects.aggregate(total=Sum("amount"))["total"] or 0
+    pending_payments = sum(
+        (invoice.balance_due for invoice in Invoice.objects.prefetch_related("payments")),
+        start=0,
+    )
+    monthly_revenue = (
+        Payment.objects.filter(received_at__year=today.year)
+        .values("received_at__month")
+        .annotate(total=Sum("amount"))
+        .order_by("received_at__month")
+    )
+    revenue_by_month = [0] * 12
+    for row in monthly_revenue:
+        revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
+
+    status_counts = list(
+        Project.objects.values("status")
+        .annotate(total=Count("id"))
+        .order_by("status")
+    )
     return {
         "section_title": "Dashboard",
         "counts": {
             "clients": Client.objects.count(),
+            "active_clients": Client.objects.filter(status=Client.Status.ACTIVE).count(),
             "new_requests": Enquiry.objects.filter(status=Enquiry.Status.NEW).count(),
             "enquiries": Enquiry.objects.count(),
             "pending_projects": Project.objects.filter(status=Project.Status.PENDING).count(),
@@ -59,10 +92,37 @@ def _dashboard_context():
             "pending_feedback": ClientFeedback.objects.filter(
                 status=ClientFeedback.Status.PENDING
             ).count(),
+            "total_revenue": revenue,
+            "pending_payments": pending_payments,
+            "upcoming_deadlines": Project.objects.filter(
+                deadline__gte=today,
+                deadline__lte=thirty_days,
+            ).exclude(status=Project.Status.COMPLETED).count(),
+            "pending_tasks": EmployeeTask.objects.exclude(
+                status=EmployeeTask.Status.DONE
+            ).count(),
         },
         "recent_enquiries": Enquiry.objects.select_related("client")[:8],
         "recent_projects": Project.objects.select_related("client")[:8],
         "recent_feedback": ClientFeedback.objects.select_related("reviewed_by")[:8],
+        "upcoming_projects": Project.objects.select_related("client").filter(
+            deadline__gte=today,
+            deadline__lte=thirty_days,
+        ).exclude(status=Project.Status.COMPLETED).order_by("deadline")[:6],
+        "recent_payments": Payment.objects.select_related(
+            "invoice",
+            "invoice__client",
+        ).order_by("-received_at", "-pk")[:6],
+        "pending_tasks": EmployeeTask.objects.select_related(
+            "project",
+            "assigned_to",
+        ).exclude(status=EmployeeTask.Status.DONE).order_by("due_at")[:6],
+        "recent_activity": AdminActivity.objects.all()[:8],
+        "revenue_chart": revenue_by_month,
+        "project_status_chart": [
+            {"status": dict(Project.Status.choices).get(row["status"], row["status"]), "total": row["total"]}
+            for row in status_counts
+        ],
     }
 
 

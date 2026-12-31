@@ -26,7 +26,7 @@
             <tbody>
             {% for client in clients %}
                 <tr>
-                    <td>#{{ client.pk }}</td>
+                    <td>{{ client.client_id|default:client.pk }}</td>
                     <td><a href="{% url 'dashboard:client-detail' client.pk %}">{{ client.name }}</a></td>
                     <td>{{ client.company|default:"—" }}</td>
                     <td>{{ client.email|default:"—" }}</td>

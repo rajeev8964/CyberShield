@@ -21,6 +21,26 @@
     </form>
     <a class="button" href="{% url 'dashboard:project-add' %}">Add Project</a>
 </div>
+<div class="view-toggle" role="group" aria-label="Project view">
+    <button type="button" class="view-button active" data-view="table">Table</button>
+    <button type="button" class="view-button" data-view="kanban">Kanban</button>
+</div>
+<section class="kanban-board" data-project-view="kanban" aria-label="Project Kanban board">
+    {% for value, label in status_choices %}
+    <article class="kanban-column">
+        <h2>{{ label }}</h2>
+        {% for project in projects %}
+            {% if project.status == value %}
+            <a class="kanban-card" href="{% url 'dashboard:project-detail' project.pk %}">
+                <strong>{{ project.name }}</strong>
+                <small>{{ project.project_code|default:project.pk }} · {{ project.client }}</small>
+                <progress max="100" value="{{ project.progress }}">{{ project.progress }}%</progress>
+            </a>
+            {% endif %}
+        {% endfor %}
+    </article>
+    {% endfor %}
+</section>
 <section class="panel">
     <div class="table-wrap">
         <table>
