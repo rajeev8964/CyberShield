@@ -18,6 +18,7 @@ from .models import (
     CallbackRequest,
     CaseStudy,
     Client,
+    ClientFeedback,
     CompanyProfile,
     Employee,
     EmployeeTask,
@@ -311,6 +312,30 @@ class EnquiryAdmin(AuditedModelAdmin):
         "created_at",
     )
     actions = (export_selected_csv,)
+
+
+@admin.register(ClientFeedback)
+class ClientFeedbackAdmin(AuditedModelAdmin):
+    list_display = (
+        "client_name",
+        "company",
+        "email",
+        "service",
+        "rating",
+        "verified",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status", "verified", "rating", "created_at")
+    search_fields = (
+        "client_name",
+        "company",
+        "email",
+        "service",
+        "project_reference",
+        "feedback",
+    )
+    readonly_fields = ("idempotency_key", "created_at", "updated_at")
 
 
 class TicketReplyInline(admin.TabularInline):

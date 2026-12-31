@@ -105,7 +105,7 @@ For Resend over HTTPS, verify a sending domain with Resend, then set `EMAIL_BACK
 
 The Render Blueprint selects Resend and declares `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` as manual secret/environment values; complete both in the Render service's **Environment** settings. For Gmail SMTP instead, change `EMAIL_BACKEND` to `django.core.mail.backends.smtp.EmailBackend` and provide the Gmail values above. Mark `RESEND_API_KEY` or `EMAIL_HOST_PASSWORD` secret and never commit it. Set `PASSWORD_RESET_TIMEOUT=900`. `EMAIL_BACKEND` takes precedence; `DJANGO_EMAIL_BACKEND` remains a legacy alias. An unset API key or sender leaves recovery pending and sends nothing. Reset links use the validated request host and HTTPS proxy settings, so the public Render/custom domain must be configured and HTTPS-enabled. The `.env.example` contains no credentials; Django does not read a `.env` file automatically.
 
-The Render startup command ensures the authorized staff account exists and applies the verified, idempotent least-privilege business permission group. It does not promote the account to superuser. A production superuser promotion must be separately authorized and run against a verified target database using `promote_founder_superuser --apply --require-mfa`; do not add this command to unattended deployment startup. Because startup has no interactive terminal, set `CYBERSHIELD_ADMIN_PASSWORD` as a secret only if the account does not already exist. The command does not change an existing account password.
+The Render startup command runs migrations, ensures the authorized staff account exists, and starts Gunicorn. It does not automatically grant model permissions or promote the account to superuser. After owner approval and verification of the account identity against the intended production database, run `promote_founder_superuser --apply --require-mfa` as a separate, controlled operation; never add privilege changes to unattended deployment startup. The command matches the configured founder username, email, and full name, preserves the existing password, and records the change. Because startup has no interactive terminal, set `CYBERSHIELD_ADMIN_PASSWORD` as a secret only if the account does not already exist. The command does not change an existing account password.
 
 ## Render deployment
 
@@ -143,7 +143,7 @@ When configuring an existing service manually, do not create a second Render ser
 
 ## Production requirements
 
-Do not use `runserver` in production. The Render configuration uses Gunicorn, WhiteNoise, a persistent data directory, generated secret, production HTTPS settings, and safe schema migrations. Configure SMTP only with verified provider credentials if password-reset and enquiry email delivery is required. Do not enable HSTS preload without confirming the production domain and all subdomains are HTTPS-only.
+Do not use `runserver` in production. The Render configuration uses Gunicorn, WhiteNoise, a generated secret, production HTTPS settings, and safe schema migrations. Its configured `/tmp/cybershield` directory is ephemeral, so the current free-tier deployment does not provide durable SQLite or uploaded-file storage. Arrange and verify persistent database and file storage, with a tested backup and restore, before relying on production records. Configure SMTP only with verified provider credentials if password-reset and enquiry email delivery is required. Do not enable HSTS preload without confirming the production domain and all subdomains are HTTPS-only.
 
 ## Integrations not configured
 

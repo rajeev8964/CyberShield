@@ -3,7 +3,6 @@ from base64 import b32encode
 from smtplib import SMTPException
 
 from django.conf import settings
-from django.contrib import admin
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import permission_required
@@ -54,81 +53,139 @@ def _dashboard_permissions(view):
     return view
 
 
-def _dashboard_context():
+def _dashboard_context(request):
     today = timezone.localdate()
     thirty_days = today + timedelta(days=30)
-    revenue = Payment.objects.aggregate(total=Sum("amount"))["total"] or 0
-    pending_payments = sum(
-        (invoice.balance_due for invoice in Invoice.objects.prefetch_related("payments")),
-        start=0,
+    user = request.user
+    can_view_clients = user.has_perm("business.view_client")
+    can_view_enquiries = user.has_perm("business.view_enquiry")
+    can_view_projects = user.has_perm("business.view_project")
+    can_view_finance = (
+        user.has_perm("business.view_invoice")
+        and user.has_perm("business.view_payment")
     )
-    monthly_revenue = (
-        Payment.objects.filter(received_at__year=today.year)
-        .values("received_at__month")
-        .annotate(total=Sum("amount"))
-        .order_by("received_at__month")
-    )
-    revenue_by_month = [0] * 12
-    for row in monthly_revenue:
-        revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
+    can_view_tasks = user.has_perm("business.view_employeetask")
+    can_view_feedback = user.has_perm("business.view_clientfeedback")
+    can_view_activity = user.has_perm("business.view_adminactivity")
 
-    status_counts = list(
-        Project.objects.values("status")
-        .annotate(total=Count("id"))
-        .order_by("status")
-    )
-    return {
-        "section_title": "Dashboard",
-        "counts": {
-            "clients": Client.objects.count(),
-            "active_clients": Client.objects.filter(status=Client.Status.ACTIVE).count(),
-            "new_requests": Enquiry.objects.filter(status=Enquiry.Status.NEW).count(),
-            "enquiries": Enquiry.objects.count(),
-            "pending_projects": Project.objects.filter(status=Project.Status.PENDING).count(),
-            "active_projects": Project.objects.filter(status=Project.Status.ACTIVE).count(),
-            "in_progress_projects": Project.objects.filter(
+    counts = {}
+    if can_view_clients:
+        counts.update(
+            clients=Client.objects.count(),
+            active_clients=Client.objects.filter(status=Client.Status.ACTIVE).count(),
+        )
+    if can_view_enquiries:
+        counts.update(
+            new_requests=Enquiry.objects.filter(status=Enquiry.Status.NEW).count(),
+            enquiries=Enquiry.objects.count(),
+        )
+    if can_view_projects:
+        counts.update(
+            pending_projects=Project.objects.filter(status=Project.Status.PENDING).count(),
+            active_projects=Project.objects.filter(status=Project.Status.ACTIVE).count(),
+            in_progress_projects=Project.objects.filter(
                 status=Project.Status.IN_PROGRESS
             ).count(),
-            "completed_projects": Project.objects.filter(
+            completed_projects=Project.objects.filter(
                 status=Project.Status.COMPLETED
             ).count(),
-            "on_hold_projects": Project.objects.filter(
+            on_hold_projects=Project.objects.filter(
                 status=Project.Status.ON_HOLD
             ).count(),
-            "pending_feedback": ClientFeedback.objects.filter(
-                status=ClientFeedback.Status.PENDING
-            ).count(),
-            "total_revenue": revenue,
-            "pending_payments": pending_payments,
-            "upcoming_deadlines": Project.objects.filter(
+            upcoming_deadlines=Project.objects.filter(
                 deadline__gte=today,
                 deadline__lte=thirty_days,
             ).exclude(status=Project.Status.COMPLETED).count(),
-            "pending_tasks": EmployeeTask.objects.exclude(
-                status=EmployeeTask.Status.DONE
-            ).count(),
-        },
-        "recent_enquiries": Enquiry.objects.select_related("client")[:8],
-        "recent_projects": Project.objects.select_related("client")[:8],
-        "recent_feedback": ClientFeedback.objects.select_related("reviewed_by")[:8],
-        "upcoming_projects": Project.objects.select_related("client").filter(
-            deadline__gte=today,
-            deadline__lte=thirty_days,
-        ).exclude(status=Project.Status.COMPLETED).order_by("deadline")[:6],
-        "recent_payments": Payment.objects.select_related(
-            "invoice",
-            "invoice__client",
-        ).order_by("-received_at", "-pk")[:6],
-        "pending_tasks": EmployeeTask.objects.select_related(
-            "project",
-            "assigned_to",
-        ).exclude(status=EmployeeTask.Status.DONE).order_by("due_at")[:6],
-        "recent_activity": AdminActivity.objects.all()[:8],
-        "revenue_chart": revenue_by_month,
-        "project_status_chart": [
-            {"status": dict(Project.Status.choices).get(row["status"], row["status"]), "total": row["total"]}
+        )
+    if can_view_finance:
+        counts.update(
+            total_revenue=Payment.objects.aggregate(total=Sum("amount"))["total"] or 0,
+            pending_payments=sum(
+                (
+                    invoice.balance_due
+                    for invoice in Invoice.objects.prefetch_related("payments")
+                ),
+                start=0,
+            ),
+        )
+        monthly_revenue = (
+            Payment.objects.filter(received_at__year=today.year)
+            .values("received_at__month")
+            .annotate(total=Sum("amount"))
+            .order_by("received_at__month")
+        )
+        revenue_by_month = [0] * 12
+        for row in monthly_revenue:
+            revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
+    else:
+        revenue_by_month = []
+    if can_view_tasks:
+        counts["pending_tasks"] = EmployeeTask.objects.exclude(
+            status=EmployeeTask.Status.DONE
+        ).count()
+    if can_view_feedback:
+        counts["pending_feedback"] = ClientFeedback.objects.filter(
+            status=ClientFeedback.Status.PENDING
+        ).count()
+
+    project_status_chart = []
+    if can_view_projects:
+        status_counts = Project.objects.values("status").annotate(
+            total=Count("id")
+        ).order_by("status")
+        project_status_chart = [
+            {
+                "status": dict(Project.Status.choices).get(
+                    row["status"], row["status"]
+                ),
+                "total": row["total"],
+            }
             for row in status_counts
-        ],
+        ]
+
+    return {
+        "section_title": "Dashboard",
+        "counts": counts,
+        "recent_enquiries": (
+            Enquiry.objects.select_related("client")[:8]
+            if can_view_enquiries
+            else []
+        ),
+        "recent_projects": (
+            Project.objects.select_related("client")[:8] if can_view_projects else []
+        ),
+        "recent_feedback": (
+            ClientFeedback.objects.select_related("reviewed_by")[:8]
+            if can_view_feedback
+            else []
+        ),
+        "upcoming_projects": (
+            Project.objects.select_related("client").filter(
+                deadline__gte=today,
+                deadline__lte=thirty_days,
+            ).exclude(status=Project.Status.COMPLETED).order_by("deadline")[:6]
+            if can_view_projects
+            else []
+        ),
+        "recent_payments": (
+            Payment.objects.select_related(
+                "invoice",
+                "invoice__client",
+            ).order_by("-received_at", "-pk")[:6]
+            if can_view_finance
+            else []
+        ),
+        "pending_tasks": (
+            EmployeeTask.objects.select_related(
+                "project",
+                "assigned_to",
+            ).exclude(status=EmployeeTask.Status.DONE).order_by("due_at")[:6]
+            if can_view_tasks
+            else []
+        ),
+        "recent_activity": AdminActivity.objects.all()[:8] if can_view_activity else [],
+        "revenue_chart": revenue_by_month,
+        "project_status_chart": project_status_chart,
     }
 
 
@@ -155,7 +212,11 @@ def _service_category(service):
 
 @_dashboard_permissions
 def dashboard(request):
-    return render(request, "admin_dashboard/dashboard.html", _dashboard_context())
+    return render(
+        request,
+        "admin_dashboard/dashboard.html",
+        _dashboard_context(request),
+    )
 
 
 @staff_member_required(login_url=settings.LOGIN_URL)
@@ -166,8 +227,16 @@ def admin_index(request):
         "business.view_project",
     )
     if all(request.user.has_perm(permission) for permission in business_permissions):
-        return render(request, "admin_dashboard/dashboard.html", _dashboard_context())
-    return admin.site.index(request)
+        return render(
+            request,
+            "admin_dashboard/dashboard.html",
+            _dashboard_context(request),
+        )
+    return render(
+        request,
+        "admin_dashboard/access_limited.html",
+        {"section_title": "Dashboard"},
+    )
 
 
 @staff_member_required(login_url=settings.LOGIN_URL)

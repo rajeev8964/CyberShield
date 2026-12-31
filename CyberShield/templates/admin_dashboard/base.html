@@ -22,6 +22,7 @@
             <a href="{% url 'admin:index' %}" class="{% if request.resolver_match.url_name == 'index' %}active{% endif %}">
                 <span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span>
             </a>
+            {% if perms.business.view_client %}
             <details open>
                 <summary>Clients</summary>
                 <a href="{% url 'dashboard:client-list' %}">All Clients</a>
@@ -29,6 +30,8 @@
                 <a href="{% url 'dashboard:client-list-status' 'inactive' %}">Inactive Clients</a>
                 <a href="{% url 'dashboard:client-list-status' 'archived' %}">Archived Clients</a>
             </details>
+            {% endif %}
+            {% if perms.business.view_enquiry %}
             <details open>
                 <summary>Requests</summary>
                 <a href="{% url 'dashboard:request-list' %}">New Requests</a>
@@ -42,6 +45,7 @@
                 <a href="{% url 'dashboard:enquiry-list-folder' 'pending' %}">Pending Enquiries</a>
                 <a href="{% url 'dashboard:enquiry-list-folder' 'resolved' %}">Resolved Enquiries</a>
             </details>
+            {% endif %}
             {% if perms.business.view_clientfeedback %}
             <details open>
                 <summary>Client Feedback</summary>
@@ -51,6 +55,7 @@
                 <a href="{% url 'dashboard:feedback-list-status' 'rejected' %}">Rejected</a>
             </details>
             {% endif %}
+            {% if perms.business.view_project %}
             <details open>
                 <summary>Projects</summary>
                 <a href="{% url 'dashboard:project-list' %}">All Projects</a>
@@ -62,32 +67,65 @@
                 <a href="{% url 'dashboard:project-list-status' 'on_hold' %}">On Hold Projects</a>
                 <a href="{% url 'dashboard:project-list-status' 'cancelled' %}">Cancelled Projects</a>
             </details>
+            {% endif %}
+            {% if perms.business.view_employee or perms.business.view_employeetask or perms.business.view_securityreport or perms.business.view_projectdocument %}
             <details>
                 <summary>Operations</summary>
+                {% if perms.business.view_employee %}
                 <a href="{% url 'admin:business_employee_changelist' %}">Team Management</a>
+                {% endif %}
+                {% if perms.business.view_employeetask %}
                 <a href="{% url 'admin:business_employeetask_changelist' %}">Task Management</a>
+                {% endif %}
+                {% if perms.business.view_securityreport %}
                 <a href="{% url 'admin:business_securityreport_changelist' %}">Security Assessments</a>
+                {% endif %}
+                {% if perms.business.view_projectdocument %}
                 <a href="{% url 'admin:business_projectdocument_changelist' %}">Documents and Reports</a>
+                {% endif %}
             </details>
+            {% endif %}
+            {% if perms.business.view_invoice or perms.business.view_payment or perms.business.view_expense %}
             <details>
                 <summary>Finance</summary>
+                {% if perms.business.view_invoice %}
                 <a href="{% url 'admin:business_invoice_changelist' %}">Invoices and Quotations</a>
+                {% endif %}
+                {% if perms.business.view_payment %}
                 <a href="{% url 'admin:business_payment_changelist' %}">Payments</a>
+                {% endif %}
+                {% if perms.business.view_expense %}
                 <a href="{% url 'admin:business_expense_changelist' %}">Expenses</a>
+                {% endif %}
             </details>
+            {% endif %}
+            {% if perms.business.view_serviceentry or perms.business.view_pricingentry or perms.business.view_portfolioentry or perms.business.view_companyprofile %}
             <details>
                 <summary>Services and Content</summary>
+                {% if perms.business.view_serviceentry %}
                 <a href="{% url 'admin:business_serviceentry_changelist' %}">Service Management</a>
+                {% endif %}
+                {% if perms.business.view_pricingentry %}
                 <a href="{% url 'admin:business_pricingentry_changelist' %}">Pricing</a>
+                {% endif %}
+                {% if perms.business.view_portfolioentry %}
                 <a href="{% url 'admin:business_portfolioentry_changelist' %}">Portfolio</a>
+                {% endif %}
+                {% if perms.business.view_companyprofile %}
                 <a href="{% url 'admin:business_companyprofile_changelist' %}">Website Content</a>
+                {% endif %}
             </details>
+            {% endif %}
+            {% if perms.business.view_adminactivity %}
             <a href="{% url 'admin:business_adminactivity_changelist' %}">
                 <span>Activity Logs</span>
             </a>
+            {% endif %}
+            {% if perms.business.view_client and perms.business.view_enquiry and perms.business.view_project %}
             <a href="{% url 'dashboard:settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
                 <span>Settings</span>
             </a>
+            {% endif %}
             <a href="{% url 'dashboard:mfa-enroll' %}" class="{% if request.resolver_match.url_name == 'mfa-enroll' %}active{% endif %}">
                 <span>Authenticator MFA</span>
             </a>
@@ -114,7 +152,7 @@
                 <span>{{ request.user.get_full_name|default:request.user.username }}</span>
                 <small>Administrator</small>
             </div>
-            {% if perms.auth.view_user or perms.auth.view_group %}
+            {% if request.user.is_superuser %}
                 <div class="admin-system-links">
                     {% if perms.auth.view_user %}
                         <a href="{% url 'admin:auth_user_changelist' %}">Users</a>

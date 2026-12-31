@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
 from django.contrib import admin
@@ -125,12 +125,43 @@ class OwnerPermissionCommandTests(TestCase):
 
         admin_index = client.get("/admin/")
         self.assertEqual(admin_index.status_code, 200)
-        self.assertNotContains(admin_index, "Business")
+        self.assertContains(admin_index, "Dashboard access is limited")
+        self.assertNotContains(
+            admin_index,
+            "You don't have permission to view or edit anything.",
+        )
         self.assertNotContains(admin_index, "Clients")
         self.assertEqual(
             client.get(reverse("admin:business_client_changelist")).status_code,
             403,
         )
+
+    def test_dashboard_hides_finance_data_without_finance_permissions(self):
+        employee = get_user_model().objects.create_user(
+            username="dashboard-read-only",
+            email="dashboard-read-only@example.test",
+            password="Secure-test-Employee-572!",
+            is_active=True,
+            is_staff=True,
+        )
+        employee.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="business",
+                codename__in=("view_client", "view_enquiry", "view_project"),
+            )
+        )
+        client = Client()
+        client.force_login(employee)
+
+        response = client.get("/admin/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Total Clients")
+        self.assertNotContains(response, "Total Revenue Received")
+        self.assertNotContains(response, "Monthly Revenue")
+        self.assertNotContains(response, "Invoices and Quotations")
+        self.assertNotIn("total_revenue", response.context["counts"])
+        self.assertEqual(response.context["recent_payments"], [])
 
     def test_staff_without_superuser_cannot_manage_users_or_roles(self):
         employee = get_user_model().objects.create_user(

@@ -17,7 +17,9 @@
         </select>
         <button type="submit">Filter</button>
     </form>
+    {% if perms.business.add_client %}
     <a class="button" href="{% url 'dashboard:client-add' %}">Add Client</a>
+    {% endif %}
 </div>
 <section class="panel">
     <div class="table-wrap">

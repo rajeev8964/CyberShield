@@ -19,7 +19,9 @@
         </select>
         <button type="submit">Filter</button>
     </form>
+    {% if perms.business.add_project %}
     <a class="button" href="{% url 'dashboard:project-add' %}">Add Project</a>
+    {% endif %}
 </div>
 <div class="view-toggle" role="group" aria-label="Project view">
     <button type="button" class="view-button active" data-view="table">Table</button>
