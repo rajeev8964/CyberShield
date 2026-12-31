@@ -12,7 +12,9 @@ RESEND_EMAILS_URL = "https://api.resend.com/emails"
 
 
 class EmailDeliveryError(RuntimeError):
-    pass
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -48,16 +50,40 @@ class ResendEmailBackend(BaseEmailBackend):
             try:
                 with opener.open(request, timeout=10) as response:
                     if not 200 <= response.status < 300:
-                        self._delivery_failed(f"HTTP {response.status}")
+                        self._delivery_failed(
+                            f"HTTP {response.status}",
+                            status_code=response.status,
+                        )
                         continue
+                    message.provider_message_id = self._message_id(response)
             except HTTPError as exc:
-                self._delivery_failed(f"HTTP {exc.code}")
+                self._delivery_failed(
+                    f"HTTP {exc.code}",
+                    status_code=exc.code,
+                )
                 continue
             except OSError as exc:
                 self._delivery_failed(type(exc).__name__)
                 continue
             sent += 1
         return sent
+
+    @staticmethod
+    def _message_id(response):
+        try:
+            body = response.read(16_384)
+            payload = json.loads(body.decode("utf-8"))
+        except (AttributeError, OSError, TypeError, UnicodeDecodeError, ValueError):
+            return None
+        message_id = payload.get("id") if isinstance(payload, dict) else None
+        if (
+            isinstance(message_id, str)
+            and 0 < len(message_id) <= 255
+            and message_id.isascii()
+            and message_id.isprintable()
+        ):
+            return message_id
+        return None
 
     def _payload(self, message):
         if message.attachments:
@@ -94,7 +120,10 @@ class ResendEmailBackend(BaseEmailBackend):
             raise EmailDeliveryError("Resend requires a text or HTML email body.")
         return payload
 
-    def _delivery_failed(self, reason):
+    def _delivery_failed(self, reason, status_code=None):
         logger.error("Resend email delivery failed (%s).", reason)
         if not self.fail_silently:
-            raise EmailDeliveryError(f"Resend email delivery failed ({reason}).")
+            raise EmailDeliveryError(
+                f"Resend email delivery failed ({reason}).",
+                status_code=status_code,
+            )

@@ -353,6 +353,10 @@ class AdminOtpPasswordRecoveryTests(TestCase):
             self.client.get(reverse("admin_password_recovery")),
             "Please wait for the resend countdown",
         )
+        self.assertContains(
+            self.client.get(reverse("admin_password_recovery")),
+            "Verify Your Identity",
+        )
 
     def test_new_code_invalidates_previous_otp(self):
         self.send_code()
@@ -420,7 +424,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.assertEqual(replay.status_code, 302)
         self.assertContains(
             self.client.get(reverse("admin_password_recovery")),
-            "New Password",
+            "Create New Password",
         )
         response = self.client.post(
             reverse("admin_password_recovery_set_password"),
@@ -501,6 +505,30 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.owner.refresh_from_db()
         self.assertTrue(self.owner.check_password(self.CURRENT_PASSWORD))
 
+    def test_recovery_visits_clean_expired_challenges_and_grants(self):
+        self.send_code()
+        challenge = self.current_challenge()
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+        self.client.get(reverse("admin_password_recovery"))
+        challenge.refresh_from_db()
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertEqual(challenge.code_hash, "")
+
+        challenge.consumed_at = timezone.now() - timedelta(days=8)
+        challenge.save(update_fields=["consumed_at"])
+        self.client.get(reverse("admin_password_recovery"))
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
+
+        self.send_code()
+        self.assertEqual(self.verify_code(self.email_code(1)).status_code, 302)
+        grant = AdminPasswordResetGrant.objects.get()
+        grant.expires_at = timezone.now() - timedelta(days=8)
+        grant.save(update_fields=["expires_at"])
+        self.client.get(reverse("admin_password_recovery"))
+        self.assertFalse(AdminPasswordResetGrant.objects.exists())
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
+
     def test_recovery_is_limited_to_configured_active_superuser(self):
         with override_settings(ADMIN_RECOVERY_EMAIL="other@example.test"):
             response = self.client.post(
@@ -574,10 +602,37 @@ class AdminOtpPasswordRecoveryTests(TestCase):
                 )
         self.assertEqual(mail.outbox, [])
 
+    def test_resend_accepted_message_id_is_saved_on_recovery_challenge(self):
+        response = Mock(status=202)
+        response.read.return_value = b'{"id":"resend-message-7f28"}'
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = response
+        with override_settings(
+            EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+            RESEND_API_KEY="test-resend-key",
+            EMAIL_SENDER_CONFIGURED=True,
+            DEFAULT_FROM_EMAIL="Cyber Shield Security <onboarding@resend.dev>",
+        ):
+            with patch(
+                "admin_security.email_backend.build_opener",
+                return_value=opener,
+            ):
+                self.send_code()
+
+        self.assertEqual(
+            self.current_challenge().provider_message_id,
+            "resend-message-7f28",
+        )
+
     def test_email_failure_does_not_leave_usable_code_or_claim_success(self):
         with patch(
             "admin_security.recovery_views.EmailMultiAlternatives.send",
-            side_effect=EmailDeliveryError("provider failure"),
+            side_effect=EmailDeliveryError(
+                "provider failure",
+                status_code=422,
+            ),
         ):
             response = self.client.post(
                 reverse("admin_password_recovery_send_otp")
@@ -588,7 +643,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.assertEqual(challenge.code_hash, "")
         self.assertEqual(mail.outbox, [])
         page = self.client.get(reverse("admin_password_recovery"))
-        self.assertContains(page, "verification email could not be accepted")
+        self.assertContains(page, "verified Resend test recipient")
 
     def test_password_recovery_requires_csrf(self):
         client = Client(enforce_csrf_checks=True)
@@ -1010,6 +1065,7 @@ class AdminAuthenticationTests(TestCase):
     )
     def test_resend_backend_posts_text_and_html_to_https_api(self):
         response = Mock(status=202)
+        response.read.return_value = b'{"id":"resend-message-7f28"}'
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         opener = Mock()
@@ -1029,6 +1085,7 @@ class AdminAuthenticationTests(TestCase):
             sent = ResendEmailBackend().send_messages([message])
 
         self.assertEqual(sent, 1)
+        self.assertEqual(message.provider_message_id, "resend-message-7f28")
         request = opener.open.call_args.args[0]
         self.assertEqual(request.full_url, "https://api.resend.com/emails")
         self.assertEqual(request.get_header("Authorization"), "Bearer test-resend-key")
@@ -1061,8 +1118,9 @@ class AdminAuthenticationTests(TestCase):
         )
         with patch("admin_security.email_backend.build_opener", return_value=opener):
             with self.assertLogs("admin_security.email_backend", level="ERROR") as captured:
-                with self.assertRaises(EmailDeliveryError):
+                with self.assertRaises(EmailDeliveryError) as error:
                     ResendEmailBackend().send_messages([message])
+        self.assertEqual(error.exception.status_code, 503)
         logs = "\n".join(captured.output)
         self.assertIn("HTTP 503", logs)
         self.assertNotIn("sensitive-content", logs)

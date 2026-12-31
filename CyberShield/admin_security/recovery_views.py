@@ -13,6 +13,7 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -39,6 +40,7 @@ SUCCESS_SESSION_KEY = "admin_password_recovery_complete"
 RATE_WINDOW = timedelta(minutes=15)
 RATE_LOCKOUT = timedelta(minutes=15)
 RATE_LIMIT = 5
+RECOVERY_DATA_RETENTION = timedelta(days=7)
 
 
 def _mask_email(email):
@@ -214,6 +216,42 @@ def _challenge_from_session(request, user):
     return challenge
 
 
+def _cleanup_expired_recovery_data(now=None):
+    now = now or timezone.now()
+    retention_cutoff = now - RECOVERY_DATA_RETENTION
+    AdminPasswordRecoveryChallenge.objects.filter(
+        verified_at__isnull=True,
+        consumed_at__isnull=True,
+        expires_at__lte=now,
+    ).update(consumed_at=now, code_hash="")
+
+    expired_grants = Q(consumed_at__lt=retention_cutoff) | Q(
+        expires_at__lt=retention_cutoff
+    )
+    expired_challenge_ids = list(
+        AdminPasswordResetGrant.objects.filter(expired_grants).values_list(
+            "challenge_id",
+            flat=True,
+        )
+    )
+    AdminPasswordResetGrant.objects.filter(expired_grants).delete()
+
+    active_challenge_ids = AdminPasswordResetGrant.objects.filter(
+        consumed_at__isnull=True,
+        expires_at__gt=now,
+    ).values_list("challenge_id", flat=True)
+    expired_challenges = (
+        Q(expires_at__lt=retention_cutoff)
+        | Q(consumed_at__lt=retention_cutoff)
+        | Q(pk__in=expired_challenge_ids)
+    )
+    (
+        AdminPasswordRecoveryChallenge.objects.filter(expired_challenges)
+        .exclude(pk__in=active_challenge_ids)
+        .delete()
+    )
+
+
 def _grant_is_valid(grant, user, now=None):
     now = now or timezone.now()
     return bool(
@@ -295,6 +333,7 @@ def _render_recovery(request, status=200, stage=None, form=None):
 
 @require_GET
 def password_recovery(request):
+    _cleanup_expired_recovery_data()
     return _render_recovery(request)
 
 
@@ -332,6 +371,7 @@ def _verification_message(code):
 
 @require_POST
 def send_password_recovery_otp(request):
+    _cleanup_expired_recovery_data()
     user = _configured_admin()
     if not user:
         messages.error(
@@ -399,17 +439,26 @@ def send_password_recovery_otp(request):
         request.session[CHALLENGE_SESSION_KEY] = str(challenge.pk)
         request.session.pop(GRANT_SESSION_KEY, None)
 
+    email_message = _verification_message(otp)
+    delivery_error = None
     try:
-        accepted = _verification_message(otp).send(fail_silently=False)
+        accepted = email_message.send(fail_silently=False)
     except (
         EmailDeliveryError,
         ImproperlyConfigured,
         OSError,
         SMTPException,
     ) as exc:
+        delivery_error = exc
+        status_code = (
+            f", HTTP {exc.status_code}"
+            if isinstance(exc, EmailDeliveryError) and exc.status_code
+            else ""
+        )
         logger.error(
-            "Admin recovery OTP email delivery failed (%s).",
+            "Admin recovery OTP email delivery failed (%s%s).",
             type(exc).__name__,
+            status_code,
         )
         accepted = 0
 
@@ -420,15 +469,44 @@ def send_password_recovery_otp(request):
         request.session.pop(CHALLENGE_SESSION_KEY, None)
         messages.error(
             request,
-            "The verification email could not be accepted. Check the Resend sender-domain configuration and try again later.",
+            _email_failure_message(delivery_error),
         )
         return redirect("admin_password_recovery")
 
+    provider_message_id = getattr(email_message, "provider_message_id", "")
+    if provider_message_id:
+        challenge.provider_message_id = provider_message_id
+        challenge.save(update_fields=["provider_message_id"])
     messages.success(
         request,
         f"A verification code was accepted for delivery to {_mask_email(settings.ADMIN_RECOVERY_EMAIL)}.",
     )
     return redirect("admin_password_recovery")
+
+
+def _email_failure_message(error):
+    if isinstance(error, EmailDeliveryError):
+        if error.status_code in (401, 403):
+            return (
+                "Resend rejected the API key or sender permission. Check RESEND_API_KEY "
+                "and the sender's authorization in the Resend account."
+            )
+        if error.status_code == 422:
+            return (
+                "Resend rejected the sender or recipient. onboarding@resend.dev can "
+                "only send to a verified Resend test recipient; otherwise use a "
+                "verified sender domain."
+            )
+        if error.status_code == 429:
+            return "Resend is rate-limiting email requests. Wait before trying again."
+    if isinstance(error, (OSError, SMTPException)):
+        return "The email provider could not be reached. Try again later."
+    if isinstance(error, EmailDeliveryError) and error.status_code >= 500:
+        return "Resend is temporarily unavailable. Try again later."
+    return (
+        "The verification email could not be accepted. Check the Resend API key, "
+        "sender, and recipient configuration, then try again."
+    )
 
 
 def _record_bad_otp(request, challenge, now):
@@ -546,6 +624,7 @@ def _grant_still_valid(grant, user, token, now):
 
 @require_POST
 def set_recovered_password(request):
+    _cleanup_expired_recovery_data()
     user = _configured_admin()
     token = request.session.get(GRANT_SESSION_KEY, "")
     grant = _grant_from_session(request, user)

@@ -40,4 +40,6 @@ services:
       - key: PASSWORD_RESET_TOKEN_EXPIRY_SECONDS
         value: "300"
       - key: EMAIL_FROM
-        sync: false
+        value: onboarding@resend.dev
+      - key: EMAIL_FROM_NAME
+        value: Cyber Shield Security

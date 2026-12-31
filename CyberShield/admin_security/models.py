@@ -32,6 +32,7 @@ class AdminPasswordRecoveryChallenge(models.Model):
         related_name="password_recovery_challenges",
     )
     code_hash = models.CharField(max_length=64)
+    provider_message_id = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     resend_after_at = models.DateTimeField()

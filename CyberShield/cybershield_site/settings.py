@@ -1,5 +1,6 @@
 import os
 import secrets
+from email.utils import formataddr
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -193,11 +194,16 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() == "true"
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
+EMAIL_FROM_NAME = os.environ.get(
+    "EMAIL_FROM_NAME", "Cyber Shield Security"
+).strip()
 EMAIL_CUSTOM_BACKEND_CONFIGURED = (
     os.environ.get("EMAIL_CUSTOM_BACKEND_CONFIGURED", "false").strip().lower() == "true"
 )
-DEFAULT_FROM_EMAIL = EMAIL_FROM or os.environ.get(
-    "DEFAULT_FROM_EMAIL", "Cyber Shield <admin@localhost>"
+DEFAULT_FROM_EMAIL = (
+    formataddr((EMAIL_FROM_NAME, EMAIL_FROM))
+    if EMAIL_FROM
+    else os.environ.get("DEFAULT_FROM_EMAIL", "Cyber Shield <admin@localhost>")
 )
 EMAIL_SENDER_CONFIGURED = bool(
     EMAIL_FROM or os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
