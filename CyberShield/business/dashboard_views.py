@@ -669,10 +669,14 @@ def project_detail(request, pk):
 
 @_dashboard_permissions
 def settings_view(request):
+    recovery_email = getattr(request.user, "admin_recovery_email", None)
     context = {
         "section_title": "Settings",
-        "password_change_url": "/admin/password_change/",
         "session_timeout_minutes": SecurityPolicy.current().session_timeout_minutes,
+        "recovery_email": request.user.email,
+        "recovery_email_verified": bool(
+            recovery_email and recovery_email.is_verified_for(request.user)
+        ),
     }
     return render(request, "admin_dashboard/settings.html", context)
 

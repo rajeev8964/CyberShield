@@ -144,3 +144,44 @@ body.sidebar-collapsed .sidebar nav > a { text-align: center; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.password-change-layout { align-items: start; }
+.password-change-panel { max-width: 760px; animation: page-in .3s ease both; }
+.password-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+.password-panel-heading h2 { margin: 4px 0 8px; }
+.password-panel-heading .muted { margin: 0; letter-spacing: .12em; }
+.password-intro, .password-security-panel p { color: var(--muted); line-height: 1.6; }
+.password-shield { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; border: 1px solid var(--panel-border); border-radius: 14px; background: var(--navy-soft); color: var(--cyan); box-shadow: 0 0 24px rgba(34, 211, 238, .12); }
+.password-change-form { display: grid; gap: 19px; }
+.password-field label { display: block; margin-bottom: 7px; color: var(--text); font-weight: 700; }
+.password-input-wrap { position: relative; }
+.password-input-wrap .password-input { padding-right: 54px; }
+.password-visibility { position: absolute; top: 50%; right: 8px; display: grid; width: 36px; height: 36px; transform: translateY(-50%); place-items: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.password-visibility:hover, .password-visibility:focus-visible { border-color: var(--panel-border); color: var(--cyan); }
+.password-input:focus-visible, .password-submit:focus-visible, .password-visibility:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+.password-visibility svg { width: 19px; height: 19px; }
+.password-visibility .eye-closed, .password-visibility.is-visible .eye-open { display: none; }
+.password-visibility.is-visible .eye-closed { display: block; }
+.password-strength { padding: 15px; border: 1px solid var(--panel-border); border-radius: 10px; background: var(--navy-soft); }
+.strength-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin-bottom: 10px; }
+.strength-caption span { color: var(--muted); font-size: 13px; }
+.password-requirements { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 13px 0; padding: 0; color: var(--muted); font-size: 13px; list-style: none; }
+.password-requirements li::before { display: inline-block; width: 20px; color: var(--muted); content: "○"; }
+.password-requirements li.is-met { color: var(--success); }
+.password-requirements li.is-met::before { color: var(--success); content: "✓"; }
+.password-strength .muted { margin: 0; }
+.password-submit { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--cyan); color: #04111c; font-weight: 700; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
+.password-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(34, 211, 238, .18); }
+.password-submit:disabled { cursor: wait; opacity: .8; }
+.password-submit.is-loading .password-spinner { display: block; }
+.password-spinner { display: none; width: 17px; height: 17px; border: 2px solid rgba(4, 17, 28, .3); border-top-color: #04111c; border-radius: 50%; animation: spin .7s linear infinite; }
+.password-security-panel { max-width: 520px; }
+.password-security-panel strong { color: var(--text); }
+.password-back-link { display: inline-block; margin-top: 20px; }
+.message.warning { border-left-color: var(--warning); }
+.field-error { margin: 6px 0 0; color: var(--danger); font-size: 13px; }
+@media (max-width: 600px) {
+    .password-panel-heading { gap: 10px; }
+    .password-shield { width: 40px; height: 40px; }
+    .password-requirements { grid-template-columns: 1fr; }
+    .strength-caption { display: grid; }
+}

@@ -4,20 +4,23 @@ from xml.etree import ElementTree as ET
 
 from django.conf import settings
 from django.contrib import admin
-from django.contrib.auth import views as auth_views
 from django.http import FileResponse, Http404, HttpResponse
 from django.templatetags.static import static
 from django.urls import include, path, reverse, reverse_lazy
 from django.utils import timezone
 from django.views.generic.base import RedirectView
 
-from admin_security.forms import AdminPasswordResetForm, AdminSetPasswordForm
-from admin_security.views import (
-    AdminPasswordResetConfirmView,
-    AdminPasswordResetDoneView,
-    AdminPasswordResetView,
+from admin_security.recovery_views import (
+    password_recovery,
+    password_recovery_complete,
+    send_password_recovery_otp,
+    set_recovered_password,
+    verify_password_recovery_otp,
 )
-from admin_security.recovery_views import AdminRecoveryEmailVerificationView
+from admin_security.password_views import (
+    AdminPasswordChangeView,
+    password_change_complete,
+)
 from business.dashboard_views import admin_index
 from business.views import private_file_download
 
@@ -135,35 +138,40 @@ urlpatterns = [
     path("robots.txt", robots_txt),
     path("sitemap.xml", public_sitemap),
     path(
-        "admin/recovery/verify/<uidb64>/<token>/",
-        AdminRecoveryEmailVerificationView.as_view(),
-        name="admin_recovery_email_verify",
+        "admin/password_reset/",
+        password_recovery,
+        name="admin_password_recovery",
     ),
-    path("admin/password_reset/", AdminPasswordResetView.as_view(
-        template_name="registration/password_reset_form.html",
-        form_class=AdminPasswordResetForm,
-        email_template_name="registration/password_reset_email.txt",
-        html_email_template_name="registration/password_reset_email.html",
-        subject_template_name="registration/password_reset_subject.txt",
-        extra_email_context={
-            "support_email": settings.DEFAULT_FROM_EMAIL,
-            "timeout_minutes": max(
-                1, (settings.PASSWORD_RESET_TIMEOUT + 59) // 60
-            ),
-        },
-        success_url=reverse_lazy("admin_password_reset_done"),
-    ), name="admin_password_reset"),
-    path("admin/password_reset/done/", AdminPasswordResetDoneView.as_view(
-        template_name="registration/password_reset_done.html",
-    ), name="admin_password_reset_done"),
-    path("admin/reset/<uidb64>/<token>/", AdminPasswordResetConfirmView.as_view(
-        template_name="registration/password_reset_confirm.html",
-        form_class=AdminSetPasswordForm,
-        success_url=reverse_lazy("admin_password_reset_complete"),
-    ), name="admin_password_reset_confirm"),
-    path("admin/reset/done/", auth_views.PasswordResetCompleteView.as_view(
-        template_name="registration/password_reset_complete.html",
-    ), name="admin_password_reset_complete"),
+    path(
+        "admin/password_reset/send/",
+        send_password_recovery_otp,
+        name="admin_password_recovery_send_otp",
+    ),
+    path(
+        "admin/password_reset/verify/",
+        verify_password_recovery_otp,
+        name="admin_password_recovery_verify_otp",
+    ),
+    path(
+        "admin/password_reset/set/",
+        set_recovered_password,
+        name="admin_password_recovery_set_password",
+    ),
+    path(
+        "admin/password_reset/complete/",
+        password_recovery_complete,
+        name="admin_password_recovery_complete",
+    ),
+    path(
+        "admin/password_change/",
+        AdminPasswordChangeView.as_view(),
+        name="admin_password_change",
+    ),
+    path(
+        "admin/password_change/done/",
+        password_change_complete,
+        name="admin_password_change_complete",
+    ),
     path("admin/login", RedirectView.as_view(url="/admin/login/", permanent=False)),
     path(
         "admin/private/<str:kind>/<int:pk>/download/",

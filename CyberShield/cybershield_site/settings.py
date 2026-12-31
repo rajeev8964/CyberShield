@@ -130,9 +130,26 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
     {"NAME": "admin_security.validators.PasswordComplexityValidator"},
 ]
-PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "900"))
-if PASSWORD_RESET_TIMEOUT <= 0:
-    raise ImproperlyConfigured("PASSWORD_RESET_TIMEOUT must be a positive number of seconds.")
+ADMIN_RECOVERY_EMAIL = os.environ.get("ADMIN_RECOVERY_EMAIL", "").strip()
+OTP_HASH_SECRET = os.environ.get("OTP_HASH_SECRET", "").strip()
+OTP_EXPIRY_SECONDS = int(os.environ.get("OTP_EXPIRY_SECONDS", "300"))
+OTP_RESEND_COOLDOWN_SECONDS = int(
+    os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", "60")
+)
+OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", "5"))
+PASSWORD_RESET_TOKEN_EXPIRY_SECONDS = int(
+    os.environ.get("PASSWORD_RESET_TOKEN_EXPIRY_SECONDS", "300")
+)
+if not 1 <= OTP_EXPIRY_SECONDS <= 300:
+    raise ImproperlyConfigured("OTP_EXPIRY_SECONDS must be between 1 and 300.")
+if OTP_RESEND_COOLDOWN_SECONDS < 60:
+    raise ImproperlyConfigured("OTP_RESEND_COOLDOWN_SECONDS must be at least 60.")
+if not 1 <= OTP_MAX_ATTEMPTS <= 5:
+    raise ImproperlyConfigured("OTP_MAX_ATTEMPTS must be between 1 and 5.")
+if not 1 <= PASSWORD_RESET_TOKEN_EXPIRY_SECONDS <= 300:
+    raise ImproperlyConfigured(
+        "PASSWORD_RESET_TOKEN_EXPIRY_SECONDS must be between 1 and 300."
+    )
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Kolkata"
@@ -175,11 +192,16 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() == "true"
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
 EMAIL_CUSTOM_BACKEND_CONFIGURED = (
     os.environ.get("EMAIL_CUSTOM_BACKEND_CONFIGURED", "false").strip().lower() == "true"
 )
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cyber Shield <admin@localhost>")
-EMAIL_SENDER_CONFIGURED = bool(os.environ.get("DEFAULT_FROM_EMAIL", "").strip())
+DEFAULT_FROM_EMAIL = EMAIL_FROM or os.environ.get(
+    "DEFAULT_FROM_EMAIL", "Cyber Shield <admin@localhost>"
+)
+EMAIL_SENDER_CONFIGURED = bool(
+    EMAIL_FROM or os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
+)
 
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"

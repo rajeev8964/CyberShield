@@ -27,7 +27,17 @@ services:
         value: admin_security.email_backend.ResendEmailBackend
       - key: RESEND_API_KEY
         sync: false
-      - key: DEFAULT_FROM_EMAIL
+      - key: ADMIN_RECOVERY_EMAIL
+        value: rriscrazy@gmail.com
+      - key: OTP_HASH_SECRET
         sync: false
-      - key: PASSWORD_RESET_TIMEOUT
-        value: "900"
+      - key: OTP_EXPIRY_SECONDS
+        value: "300"
+      - key: OTP_RESEND_COOLDOWN_SECONDS
+        value: "60"
+      - key: OTP_MAX_ATTEMPTS
+        value: "5"
+      - key: PASSWORD_RESET_TOKEN_EXPIRY_SECONDS
+        value: "300"
+      - key: EMAIL_FROM
+        sync: false

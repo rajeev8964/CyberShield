@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from admin_security.views import email_delivery_state
+from admin_security.email_status import email_delivery_state
 
 from .forms import ClientFeedbackForm, ContactEnquiryForm
 from .models import (

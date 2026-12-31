@@ -1,14 +1,12 @@
 import json
 import re
 from io import StringIO
-from contextlib import redirect_stdout
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
-from django.contrib.auth.tokens import default_token_generator
 from django.conf import settings
 from django.contrib import admin
 from django.core import mail
@@ -16,10 +14,8 @@ from django.core.mail import EmailMultiAlternatives
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError
 from django.test import Client, RequestFactory, TestCase, override_settings
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
-from django.utils.http import urlsafe_base64_encode
-from django.utils.encoding import force_bytes
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from django.core.management import call_command
 from django.core.exceptions import PermissionDenied
@@ -27,13 +23,16 @@ from django.core.exceptions import PermissionDenied
 from business.models import AdminActivity
 
 from .email_backend import EmailDeliveryError, ResendEmailBackend
-from .models import AdminLoginThrottle, AdminRecoveryEmail
+from .models import (
+    AdminLoginThrottle,
+    AdminPasswordRecoveryChallenge,
+    AdminPasswordResetGrant,
+    AdminRecoveryEmail,
+)
 from .models import SecurityPolicy
-from .forms import AdminPasswordResetForm
 from .security_forms import SecurityPolicyForm
-from .tokens import admin_recovery_email_token_generator
 from .validators import PasswordComplexityValidator
-from .views import email_delivery_state
+from .email_status import email_delivery_state
 
 
 class AdminAccountBootstrapTests(TestCase):
@@ -52,7 +51,7 @@ class OwnerPermissionCommandTests(TestCase):
             email="rriscrazy@gmail.com",
             first_name="Rajeev",
             last_name="Rathour",
-            password="Mr#8964076171!",
+            password="Test-Only-Owner-Password-684!",
             is_active=True,
             is_staff=True,
         )
@@ -256,102 +255,310 @@ class FounderSuperuserProvisioningTests(TestCase):
 
 
 @override_settings(
+    DEBUG=True,
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
     EMAIL_SENDER_CONFIGURED=True,
     DEFAULT_FROM_EMAIL="onboarding@resend.dev",
-    PASSWORD_RESET_TIMEOUT=900,
+    ADMIN_RECOVERY_EMAIL="owner@example.test",
+    OTP_HASH_SECRET="otp-test-secret-with-at-least-thirty-two-bytes",
+    OTP_EXPIRY_SECONDS=300,
+    OTP_RESEND_COOLDOWN_SECONDS=60,
+    OTP_MAX_ATTEMPTS=5,
+    PASSWORD_RESET_TOKEN_EXPIRY_SECONDS=300,
     ALLOWED_HOSTS=["cybershield.test", "testserver"],
 )
-class AdminRecoveryEmailVerificationTests(TestCase):
+class AdminOtpPasswordRecoveryTests(TestCase):
+    CURRENT_PASSWORD = "Existing-Recovery-Password-673!"
+    NEW_PASSWORD = "Strong-Recovery-Password-842!"
+
     def setUp(self):
         self.owner = get_user_model().objects.create_superuser(
             username="rriscrazy@gmail",
-            email="rriscrazy@gmail.com",
+            email="owner@example.test",
             first_name="Rajeev",
             last_name="Rathour",
-            password="Existing-Recovery-Password-673!",
+            password=self.CURRENT_PASSWORD,
         )
 
-    def test_unverified_founder_does_not_receive_password_reset_email(self):
+    @staticmethod
+    def code_payload(code):
+        return {f"digit{index}": digit for index, digit in enumerate(code, start=1)}
+
+    def send_code(self, **extra):
         response = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": self.owner.email},
+            reverse("admin_password_recovery_send_otp"),
+            extra,
+        )
+        self.assertEqual(response.status_code, 302)
+        return response
+
+    def current_challenge(self):
+        return AdminPasswordRecoveryChallenge.objects.get(
+            pk=self.client.session["admin_password_recovery_challenge"]
         )
 
-        self.assertRedirects(response, reverse("admin_password_reset_done"))
-        self.assertEqual(mail.outbox, [])
-
-    def test_recovery_verification_requires_post_and_enables_reset_after_confirmation(self):
-        call_command(
-            "send_admin_recovery_verification",
-            "--base-url",
-            "https://cybershield.test",
-            stdout=StringIO(),
-        )
-        recovery_email = AdminRecoveryEmail.objects.get(user=self.owner)
-        self.assertFalse(recovery_email.is_verified_for(self.owner))
-        self.assertEqual(len(mail.outbox), 1)
-
+    def email_code(self, email_index=0):
         match = re.search(
-            r"https://cybershield\.test(/admin/recovery/verify/\S+)",
-            mail.outbox[0].body,
+            r"Your verification code is: (\d{6})",
+            mail.outbox[email_index].body,
         )
         self.assertIsNotNone(match)
-        verify_path = match.group(1)
+        return match.group(1)
 
-        verification_client = Client(enforce_csrf_checks=True)
-        get_response = verification_client.get(verify_path)
-        self.assertEqual(get_response.status_code, 200)
-        recovery_email.refresh_from_db()
-        self.assertIsNone(recovery_email.verified_at)
-
-        rejected_post = verification_client.post(verify_path)
-        self.assertEqual(rejected_post.status_code, 403)
-        recovery_email.refresh_from_db()
-        self.assertIsNone(recovery_email.verified_at)
-
-        csrf_token = verification_client.cookies["csrftoken"].value
-        post_response = verification_client.post(
-            verify_path,
-            HTTP_X_CSRFTOKEN=csrf_token,
+    def verify_code(self, code, **extra):
+        return self.client.post(
+            reverse("admin_password_recovery_verify_otp"),
+            self.code_payload(code),
+            **extra,
         )
-        self.assertEqual(post_response.status_code, 200)
-        recovery_email.refresh_from_db()
+
+    def test_initial_page_masks_the_configured_recovery_address(self):
+        response = self.client.get(reverse("admin_password_recovery"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Forgot Password")
+        self.assertContains(response, "ow***@example.test")
+        self.assertNotContains(response, self.owner.email)
+        self.assertContains(response, "Send OTP")
+        self.assertContains(response, "password_recovery.js")
+
+    def test_otp_email_is_branded_and_code_is_only_stored_as_keyed_hash(self):
+        self.send_code()
+        challenge = self.current_challenge()
+        code = self.email_code()
+
+        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+        self.assertEqual(
+            mail.outbox[0].subject,
+            "Cyber Shield \u2013 Admin Password Recovery OTP",
+        )
+        self.assertIn("valid for 5 minutes", mail.outbox[0].body)
+        self.assertIn("Do not share this code", mail.outbox[0].body)
+        self.assertIn("Cyber Shield Security Team", mail.outbox[0].body)
+        self.assertEqual(mail.outbox[0].alternatives[0][1], "text/html")
+        self.assertNotEqual(challenge.code_hash, code)
+        self.assertNotIn(code.encode(), self.client.get(
+            reverse("admin_password_recovery")
+        ).content)
+
+    def test_resend_cooldown_prevents_duplicate_email(self):
+        self.send_code()
+        challenge = self.current_challenge()
+        self.send_code()
+
+        challenge.refresh_from_db()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIsNone(challenge.consumed_at)
+        self.assertContains(
+            self.client.get(reverse("admin_password_recovery")),
+            "Please wait for the resend countdown",
+        )
+
+    def test_new_code_invalidates_previous_otp(self):
+        self.send_code()
+        first_code = self.email_code(0)
+        first_challenge = self.current_challenge()
+        first_challenge.resend_after_at = timezone.now() - timedelta(seconds=1)
+        first_challenge.save(update_fields=["resend_after_at"])
+
+        self.send_code()
+        second_code = self.email_code(1)
+        first_challenge.refresh_from_db()
+        self.assertIsNotNone(first_challenge.consumed_at)
+        self.assertEqual(first_challenge.code_hash, "")
+
+        invalid = self.verify_code(first_code)
+        self.assertEqual(invalid.status_code, 302)
+        self.assertEqual(mail.outbox[1].to, [self.owner.email])
+        second_challenge = self.current_challenge()
+        self.assertEqual(second_challenge.attempts, 1)
+        self.assertNotEqual(first_code, second_code)
+
+    def test_incorrect_otp_attempts_are_limited_and_expire_challenge(self):
+        self.send_code()
+        challenge = self.current_challenge()
+        code = self.email_code()
+        incorrect = "000000" if code != "000000" else "999999"
+        for _ in range(settings.OTP_MAX_ATTEMPTS):
+            self.assertEqual(self.verify_code(incorrect).status_code, 302)
+
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.attempts, settings.OTP_MAX_ATTEMPTS)
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertEqual(challenge.code_hash, "")
+        self.assertFalse(AdminPasswordResetGrant.objects.exists())
+
+    def test_expired_otp_is_rejected(self):
+        self.send_code()
+        challenge = self.current_challenge()
+        code = self.email_code()
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+
+        self.assertEqual(self.verify_code(code).status_code, 302)
+        challenge.refresh_from_db()
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertFalse(AdminPasswordResetGrant.objects.exists())
+
+    def test_successful_otp_reset_updates_password_and_invalidates_sessions(self):
+        existing_session = Client()
+        existing_session.force_login(self.owner)
+        self.send_code()
+        code = self.email_code()
+        challenge = self.current_challenge()
+        self.assertEqual(self.verify_code(code).status_code, 302)
+        challenge.refresh_from_db()
+        self.assertIsNotNone(challenge.verified_at)
+        self.assertEqual(challenge.code_hash, "")
+        recovery_email = AdminRecoveryEmail.objects.get(user=self.owner)
         self.assertTrue(recovery_email.is_verified_for(self.owner))
-        token = verify_path.rstrip("/").rsplit("/", 1)[-1]
+        self.assertTrue(AdminPasswordResetGrant.objects.filter(
+            challenge=challenge
+        ).exists())
+
+        replay = self.verify_code(code)
+        self.assertEqual(replay.status_code, 302)
+        self.assertContains(
+            self.client.get(reverse("admin_password_recovery")),
+            "New Password",
+        )
+        response = self.client.post(
+            reverse("admin_password_recovery_set_password"),
+            {
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("admin_password_recovery_complete"),
+            fetch_redirect_response=False,
+        )
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password(self.NEW_PASSWORD))
+        self.assertEqual(existing_session.get("/admin/").status_code, 302)
         self.assertFalse(
-            admin_recovery_email_token_generator.check_token(self.owner, token)
+            self.client.login(
+                username=self.owner.username,
+                password=self.CURRENT_PASSWORD,
+            )
+        )
+        self.assertTrue(
+            self.client.login(
+                username=self.owner.username,
+                password=self.NEW_PASSWORD,
+            )
         )
         self.assertTrue(
             AdminActivity.objects.filter(
                 user=self.owner.username,
-                action="recovery_email_verified",
+                action="password_reset_by_otp",
             ).exists()
         )
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn("password updated", mail.outbox[1].subject.lower())
+        self.assertNotIn(self.NEW_PASSWORD, mail.outbox[1].body)
 
-        call_command(
-            "send_admin_recovery_verification",
-            "--base-url",
-            "https://cybershield.test",
-            stdout=StringIO(),
+    def test_weak_and_mismatched_passwords_do_not_consume_reset_grant(self):
+        self.send_code()
+        self.assertEqual(self.verify_code(self.email_code()).status_code, 302)
+
+        weak = self.client.post(
+            reverse("admin_password_recovery_set_password"),
+            {"new_password1": "Weak-123!", "new_password2": "Weak-123!"},
         )
-        self.assertEqual(len(mail.outbox), 1)
-
-    def test_password_reset_excludes_recovery_email_after_account_email_change(self):
-        recovery_email = AdminRecoveryEmail.objects.create(
-            user=self.owner,
-            email=self.owner.email,
-            verified_at=timezone.now(),
+        self.assertContains(weak, "at least 12 characters")
+        self.assertTrue(
+            AdminPasswordResetGrant.objects.filter(consumed_at__isnull=True).exists()
         )
-        self.owner.email = "changed@example.test"
-        self.owner.save(update_fields=["email"])
 
-        self.assertFalse(recovery_email.is_verified_for(self.owner))
+        mismatch = self.client.post(
+            reverse("admin_password_recovery_set_password"),
+            {
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": "Different-Recovery-Password-842!",
+            },
+        )
+        self.assertTrue(mismatch.context["form"].has_error("new_password2"))
+        self.assertTrue(
+            AdminPasswordResetGrant.objects.filter(consumed_at__isnull=True).exists()
+        )
+
+    def test_reset_grant_expiry_and_replay_are_rejected(self):
+        self.send_code()
+        self.assertEqual(self.verify_code(self.email_code()).status_code, 302)
+        grant = AdminPasswordResetGrant.objects.get()
+        grant.expires_at = timezone.now() - timedelta(seconds=1)
+        grant.save(update_fields=["expires_at"])
+        expired = self.client.post(
+            reverse("admin_password_recovery_set_password"),
+            {
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertEqual(expired.status_code, 302)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password(self.CURRENT_PASSWORD))
+
+    def test_recovery_is_limited_to_configured_active_superuser(self):
+        with override_settings(ADMIN_RECOVERY_EMAIL="other@example.test"):
+            response = self.client.post(
+                reverse("admin_password_recovery_send_otp")
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
+
+    def test_staff_account_without_superuser_status_cannot_recover(self):
+        User = get_user_model()
+        self.owner.delete()
+        User.objects.create_user(
+            username="ordinary@example.test",
+            email="ordinary@example.test",
+            password="Secure-Ordinary-Password-491!",
+            is_active=True,
+            is_staff=True,
+        )
+        with override_settings(ADMIN_RECOVERY_EMAIL="ordinary@example.test"):
+            response = self.client.post(
+                reverse("admin_password_recovery_send_otp")
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
+
+    def test_send_throttle_persists_for_account_across_ip_addresses(self):
+        url = reverse("admin_password_recovery_send_otp")
+        for last_octet in range(1, 6):
+            self.assertEqual(
+                self.client.post(
+                    url,
+                    REMOTE_ADDR=f"198.51.100.{last_octet}",
+                ).status_code,
+                302,
+            )
+        challenges = AdminPasswordRecoveryChallenge.objects.count()
         self.assertEqual(
-            list(AdminPasswordResetForm().get_users("rriscrazy@gmail.com")),
-            [],
+            self.client.post(
+                url,
+                REMOTE_ADDR="198.51.100.10",
+            ).status_code,
+            302,
         )
+        self.assertEqual(AdminPasswordRecoveryChallenge.objects.count(), challenges)
+        self.assertTrue(
+            AdminLoginThrottle.objects.filter(locked_until__gt=timezone.now()).exists()
+        )
+
+    def test_missing_hash_secret_fails_closed_without_sending(self):
+        with override_settings(OTP_HASH_SECRET=""):
+            response = self.client.post(
+                reverse("admin_password_recovery_send_otp")
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
 
     def test_resend_test_command_refuses_to_send_without_api_key(self):
         with override_settings(
@@ -367,42 +574,44 @@ class AdminRecoveryEmailVerificationTests(TestCase):
                 )
         self.assertEqual(mail.outbox, [])
 
-    def test_recovery_verification_rejects_unconfigured_link_host(self):
-        with self.assertRaisesRegex(CommandError, "configured allowed host"):
-            call_command(
-                "send_admin_recovery_verification",
-                "--base-url",
-                "https://untrusted.example",
-                stdout=StringIO(),
+    def test_email_failure_does_not_leave_usable_code_or_claim_success(self):
+        with patch(
+            "admin_security.recovery_views.EmailMultiAlternatives.send",
+            side_effect=EmailDeliveryError("provider failure"),
+        ):
+            response = self.client.post(
+                reverse("admin_password_recovery_send_otp")
             )
-        self.assertFalse(AdminRecoveryEmail.objects.exists())
+        self.assertEqual(response.status_code, 302)
+        challenge = AdminPasswordRecoveryChallenge.objects.get()
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertEqual(challenge.code_hash, "")
         self.assertEqual(mail.outbox, [])
+        page = self.client.get(reverse("admin_password_recovery"))
+        self.assertContains(page, "verification email could not be accepted")
 
-    def test_console_backend_never_prints_password_reset_email(self):
-        AdminRecoveryEmail.objects.create(
-            user=self.owner,
-            email=self.owner.email,
-            verified_at=timezone.now(),
-        )
-        output = StringIO()
+    def test_password_recovery_requires_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        response = client.post(reverse("admin_password_recovery_send_otp"))
+        self.assertEqual(response.status_code, 403)
+
+    def test_console_backend_is_not_accepted_for_otp_delivery(self):
         with override_settings(
             EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
             DEBUG=True,
             EMAIL_SENDER_CONFIGURED=True,
             DEFAULT_FROM_EMAIL="onboarding@resend.dev",
         ):
-            with redirect_stdout(output):
-                response = self.client.post(
-                    reverse("admin_password_reset"),
-                    {"email": self.owner.email},
-                )
-
-        self.assertRedirects(response, reverse("admin_password_reset_done"))
-        self.assertNotIn("admin/reset/", output.getvalue())
+            response = self.client.post(
+                reverse("admin_password_recovery_send_otp")
+            )
+        self.assertRedirects(response, reverse("admin_password_recovery"))
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
 
 
 class AdminAuthenticationTests(TestCase):
-    OWNER_TEST_PASSWORD = "Mr#8964076171!"
+    OWNER_TEST_PASSWORD = "Test-Only-Owner-Password-684!"
 
     @classmethod
     def setUpTestData(cls):
@@ -411,12 +620,6 @@ class AdminAuthenticationTests(TestCase):
             email="rathorrajeev089@gmail.com",
             password=cls.OWNER_TEST_PASSWORD,
         )
-        AdminRecoveryEmail.objects.create(
-            user=cls.owner,
-            email=cls.owner.email,
-            verified_at=timezone.now(),
-        )
-
     def test_admin_index_redirects_unauthenticated_user_to_login(self):
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 302)
@@ -447,7 +650,7 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(redirect.status_code, 301)
         self.assertTrue(redirect["Location"].startswith("https://"))
 
-    def test_login_route_and_password_reset_link_are_available(self):
+    def test_login_route_and_otp_recovery_are_available(self):
         response = self.client.get("/admin/login")
         self.assertIn(response.status_code, (301, 302))
         self.assertEqual(response["Location"], "/admin/login/")
@@ -746,180 +949,25 @@ class AdminAuthenticationTests(TestCase):
             get_user_model().objects.filter(username="rriscrazy@gmail.com").exists()
         )
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        EMAIL_HOST="smtp.cybershield.test",
-        EMAIL_HOST_USER="test-sender",
-        EMAIL_HOST_PASSWORD="test-only",
-        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
-        EMAIL_SENDER_CONFIGURED=True,
-        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
-        ALLOWED_HOSTS=["cybershield.test", "testserver"],
-    )
-    def test_password_reset_uses_registered_email(self):
-        response = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": self.owner.email},
-            secure=True,
-            HTTP_HOST="cybershield.test",
-        )
+    def test_legacy_password_reset_link_routes_are_removed(self):
+        with self.assertRaises(NoReverseMatch):
+            reverse("admin_password_reset")
+        response = self.client.get("/admin/reset/1/legacy-token/")
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], reverse("admin_password_reset_done"))
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, [self.owner.email])
-        self.assertEqual(mail.outbox[0].alternatives[0][1], "text/html")
-        self.assertIn(
-            "https://cybershield.test/admin/reset/",
-            mail.outbox[0].alternatives[0][0],
-        )
-
-        existing_session = Client()
-        existing_session.post(
-            "/admin/login/",
-            {"username": self.owner.username, "password": self.OWNER_TEST_PASSWORD},
-        )
-        self.assertEqual(existing_session.get("/admin/").status_code, 200)
-        self.owner.refresh_from_db()
-
-        uid = urlsafe_base64_encode(force_bytes(self.owner.pk))
-        token = default_token_generator.make_token(self.owner)
-        reset_url = reverse(
-            "admin_password_reset_confirm",
-            kwargs={"uidb64": uid, "token": token},
-        )
-        first_visit = self.client.get(
-            reset_url,
-            secure=True,
-            HTTP_HOST="cybershield.test",
-        )
-        self.assertEqual(first_visit.status_code, 302)
-        confirm_url = first_visit["Location"]
+        self.assertIn("/admin/login/", response["Location"])
+        self.client.force_login(self.owner)
         self.assertEqual(
-            self.client.get(
-                confirm_url,
-                secure=True,
-                HTTP_HOST="cybershield.test",
-            ).status_code,
-            200,
-        )
-        unchanged = self.client.post(
-            confirm_url,
-            {
-                "new_password1": self.OWNER_TEST_PASSWORD,
-                "new_password2": self.OWNER_TEST_PASSWORD,
-            },
-            secure=True,
-            HTTP_HOST="cybershield.test",
-        )
-        self.assertContains(unchanged, "different from your current password")
-        updated = self.client.post(
-            confirm_url,
-            {
-                "new_password1": "New-Owner-Password-382!",
-                "new_password2": "New-Owner-Password-382!",
-            },
-            secure=True,
-            HTTP_HOST="cybershield.test",
-        )
-        self.assertEqual(updated.status_code, 302)
-        self.assertTrue(
-            get_user_model().objects.get(pk=self.owner.pk).check_password(
-                "New-Owner-Password-382!"
-            )
-        )
-        self.assertEqual(existing_session.get("/admin/").status_code, 302)
-        self.assertFalse(
-            existing_session.login(
-                username=self.owner.username,
-                password=self.OWNER_TEST_PASSWORD,
-            )
-        )
-        self.assertTrue(
-            existing_session.login(
-                username=self.owner.username,
-                password="New-Owner-Password-382!",
-            )
-        )
-        self.assertContains(
-            self.client.get(
-                reset_url,
-                secure=True,
-                HTTP_HOST="cybershield.test",
-            ),
-            "invalid, expired, or has already been used",
-        )
-        self.assertTrue(
-            AdminActivity.objects.filter(
-                user=self.owner.username,
-                action="password_reset",
-            ).exists()
+            self.client.get("/admin/reset/1/legacy-token/").status_code,
+            404,
         )
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        EMAIL_HOST="smtp.cybershield.test",
-        EMAIL_HOST_USER="test-sender",
-        EMAIL_HOST_PASSWORD="test-only",
-        EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
-        EMAIL_SENDER_CONFIGURED=True,
-        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
-    )
-    def test_password_reset_does_not_send_to_nonstaff_or_inactive_accounts(self):
-        User = get_user_model()
-        nonstaff = User.objects.create_user(
-            username="ordinary@example.test",
-            email="ordinary@example.test",
-            password="Secure-Ordinary-Password-735!",
+    def test_legacy_link_verification_does_not_count_as_otp_verification(self):
+        recovery_email = AdminRecoveryEmail.objects.create(
+            user=self.owner,
+            email=self.owner.email,
+            verified_at=timezone.now(),
         )
-        inactive_staff = User.objects.create_user(
-            username="inactive@example.test",
-            email="inactive@example.test",
-            password="Secure-Inactive-Password-735!",
-            is_staff=True,
-            is_active=False,
-        )
-
-        for email in (nonstaff.email, inactive_staff.email, "unknown@example.test"):
-            response = self.client.post(
-                reverse("admin_password_reset"),
-                {"email": email},
-                secure=True,
-            )
-            self.assertRedirects(response, reverse("admin_password_reset_done"))
-        self.assertEqual(len(mail.outbox), 0)
-        self.assertFalse(
-            User.objects.filter(email="unknown@example.test").exists()
-        )
-
-    def test_password_reset_confirm_rejects_nonstaff_user_tokens(self):
-        User = get_user_model()
-        nonstaff = User.objects.create_user(
-            username="ordinary@example.test",
-            email="ordinary@example.test",
-            password="Secure-Ordinary-Password-735!",
-        )
-        inactive_staff = User.objects.create_user(
-            username="inactive@example.test",
-            email="inactive@example.test",
-            password="Secure-Inactive-Password-735!",
-            is_staff=True,
-            is_active=False,
-        )
-        for account in (nonstaff, inactive_staff):
-            uid = urlsafe_base64_encode(force_bytes(account.pk))
-            token = default_token_generator.make_token(account)
-            reset_url = reverse(
-                "admin_password_reset_confirm",
-                kwargs={"uidb64": uid, "token": token},
-            )
-            response = self.client.get(reset_url)
-            self.assertContains(
-                response,
-                "invalid, expired, or has already been used",
-            )
-
-    def test_default_password_reset_timeout_is_fifteen_minutes(self):
-        self.assertEqual(settings.PASSWORD_RESET_TIMEOUT, 900)
+        self.assertFalse(recovery_email.is_verified_for(self.owner))
 
     @override_settings(
         EMAIL_BACKEND="transactional_provider.EmailBackend",
@@ -960,20 +1008,20 @@ class AdminAuthenticationTests(TestCase):
         EMAIL_SENDER_CONFIGURED=True,
         DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
     )
-    def test_resend_backend_posts_branded_text_and_html_to_https_api(self):
+    def test_resend_backend_posts_text_and_html_to_https_api(self):
         response = Mock(status=202)
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         opener = Mock()
         opener.open.return_value = response
         message = EmailMultiAlternatives(
-            "Password reset",
-            "Text reset link",
+            "Admin recovery OTP",
+            "Your verification code is: 123456",
             settings.DEFAULT_FROM_EMAIL,
             ["owner@example.test"],
         )
         message.attach_alternative(
-            "<a href='https://cybershield.test/admin/reset/token'>Reset</a>",
+            "<strong>123456</strong>",
             "text/html",
         )
 
@@ -986,8 +1034,9 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer test-resend-key")
         payload = json.loads(request.data)
         self.assertEqual(payload["to"], ["owner@example.test"])
-        self.assertEqual(payload["text"], "Text reset link")
-        self.assertIn("https://cybershield.test/admin/reset/token", payload["html"])
+        self.assertEqual(payload["text"], "Your verification code is: 123456")
+        self.assertIn("123456", payload["html"])
+        self.assertNotIn("reset/", payload["html"])
 
     @override_settings(
         EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
@@ -1000,13 +1049,13 @@ class AdminAuthenticationTests(TestCase):
         opener.open.side_effect = HTTPError(
             "https://api.resend.com/emails",
             503,
-            "provider rejected reset-token",
+            "provider rejected sensitive-content",
             None,
             None,
         )
         message = EmailMultiAlternatives(
-            "Password reset",
-            "Contains reset-token",
+            "Admin recovery OTP",
+            "Contains sensitive-content",
             settings.DEFAULT_FROM_EMAIL,
             ["owner@example.test"],
         )
@@ -1016,140 +1065,208 @@ class AdminAuthenticationTests(TestCase):
                     ResendEmailBackend().send_messages([message])
         logs = "\n".join(captured.output)
         self.assertIn("HTTP 503", logs)
-        self.assertNotIn("reset-token", logs)
+        self.assertNotIn("sensitive-content", logs)
         self.assertNotIn("test-resend-key", logs)
 
-    @override_settings(
-        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
-        RESEND_API_KEY="test-resend-key",
-        EMAIL_SENDER_CONFIGURED=True,
-        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
-    )
-    def test_delivery_failure_does_not_confirm_account_or_email(self):
-        opener = Mock()
-        opener.open.side_effect = HTTPError(
-            "https://api.resend.com/emails",
-            503,
-            "provider rejected reset-token",
-            None,
-            None,
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
+    EMAIL_SENDER_CONFIGURED=True,
+    DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+)
+class AdminPasswordChangeTests(TestCase):
+    CURRENT_PASSWORD = "Existing-Admin-Password-684!"
+    NEW_PASSWORD = "Brighter-Admin-Password-294!"
+
+    def setUp(self):
+        self.owner = get_user_model().objects.create_superuser(
+            username="founder-password@example.test",
+            email="founder-password@example.test",
+            password=self.CURRENT_PASSWORD,
         )
-        with patch("admin_security.email_backend.build_opener", return_value=opener):
-            failed_delivery = self.client.post(
-                reverse("admin_password_reset"),
-                {"email": self.owner.email},
+        AdminRecoveryEmail.objects.create(
+            user=self.owner,
+            email=self.owner.email,
+            otp_verified_at=timezone.now(),
+        )
+
+    def test_password_change_form_is_staff_only_and_has_secure_controls(self):
+        url = reverse("admin_password_change")
+        denied = self.client.get(url)
+        self.assertEqual(denied.status_code, 302)
+        self.assertIn("/admin/login/", denied["Location"])
+
+        self.client.force_login(self.owner)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        for field_label in (
+            "Current password",
+            "New password",
+            "Confirm new password",
+        ):
+            self.assertContains(response, field_label)
+        self.assertContains(response, "data-password-change-form")
+        self.assertContains(response, "data-password-toggle")
+        self.assertContains(response, "password_change.js")
+        self.assertContains(response, "Recovery email")
+
+    def test_password_change_validates_current_password_match_and_minimum(self):
+        self.client.force_login(self.owner)
+        url = reverse("admin_password_change")
+
+        wrong_current = self.client.post(
+            url,
+            {
+                "old_password": "Incorrect-Current-Password!",
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertEqual(wrong_current.status_code, 200)
+        self.assertTrue(
+            get_user_model().objects.get(pk=self.owner.pk).check_password(
+                self.CURRENT_PASSWORD
             )
-        unknown_address = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": "unknown@example.test"},
+        )
+
+        mismatch = self.client.post(
+            url,
+            {
+                "old_password": self.CURRENT_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": "Different-Password-736!",
+            },
+        )
+        self.assertTrue(mismatch.context["form"].has_error("new_password2"))
+
+        weak = self.client.post(
+            url,
+            {
+                "old_password": self.CURRENT_PASSWORD,
+                "new_password1": "Weak-123!",
+                "new_password2": "Weak-123!",
+            },
+        )
+        self.assertContains(weak, "at least 12 characters")
+        self.assertTrue(
+            get_user_model().objects.get(pk=self.owner.pk).check_password(
+                self.CURRENT_PASSWORD
+            )
+        )
+
+    def test_successful_change_notifies_verified_email_and_invalidates_sessions(self):
+        self.client.force_login(self.owner)
+        previous_session = Client()
+        previous_session.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("admin_password_change"),
+            {
+                "old_password": self.CURRENT_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
         )
         self.assertRedirects(
-            failed_delivery,
-            reverse("admin_password_reset_done"),
+            response,
+            reverse("admin_password_change_complete"),
+            fetch_redirect_response=False,
+        )
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password(self.NEW_PASSWORD))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+        self.assertIn("password updated", mail.outbox[0].subject.lower())
+        self.assertNotIn(self.NEW_PASSWORD, mail.outbox[0].body)
+        self.assertTrue(
+            AdminActivity.objects.filter(
+                user=self.owner.username,
+                action="password_change",
+            ).exists()
+        )
+
+        completion = self.client.get(reverse("admin_password_change_complete"))
+        self.assertContains(completion, "Password Updated")
+        self.assertContains(completion, "provider accepted a security notification")
+        self.assertEqual(self.client.get("/admin/").status_code, 302)
+        self.assertEqual(previous_session.get("/admin/").status_code, 302)
+        self.assertFalse(
+            self.client.login(
+                username=self.owner.username,
+                password=self.CURRENT_PASSWORD,
+            )
+        )
+        self.assertTrue(
+            self.client.login(
+                username=self.owner.username,
+                password=self.NEW_PASSWORD,
+            )
+        )
+
+    def test_change_without_verified_recovery_email_reports_notification_failure(self):
+        recovery_email = AdminRecoveryEmail.objects.get(user=self.owner)
+        recovery_email.otp_verified_at = None
+        recovery_email.save(update_fields=["otp_verified_at"])
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("admin_password_change"),
+            {
+                "old_password": self.CURRENT_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
         )
         self.assertRedirects(
-            unknown_address,
-            reverse("admin_password_reset_done"),
+            response,
+            reverse("admin_password_change_complete"),
+            fetch_redirect_response=False,
         )
-        self.assertContains(
-            self.client.get(reverse("admin_password_reset_done")),
-            "does not confirm",
-        )
+        self.assertEqual(mail.outbox, [])
+        completion = self.client.get(reverse("admin_password_change_complete"))
+        self.assertContains(completion, "No verified recovery email is available")
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password(self.NEW_PASSWORD))
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
-        EMAIL_HOST="",
-        EMAIL_HOST_USER="",
-        EMAIL_HOST_PASSWORD="",
-        DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
-    )
-    def test_unconfigured_email_shows_generic_pending_state_without_sending(self):
-        for address in (self.owner.email, "unknown@example.test"):
-            response = self.client.post(
-                reverse("admin_password_reset"),
-                {"email": address},
+    def test_incorrect_current_password_attempts_are_rate_limited(self):
+        self.client.force_login(self.owner)
+        url = reverse("admin_password_change")
+        payload = {
+            "old_password": "Incorrect-Current-Password!",
+            "new_password1": self.NEW_PASSWORD,
+            "new_password2": self.NEW_PASSWORD,
+        }
+        for attempt in range(SecurityPolicy.current().max_failed_login_attempts):
+            self.assertEqual(
+                self.client.post(
+                    url,
+                    payload,
+                    REMOTE_ADDR=f"198.51.100.{attempt + 1}",
+                ).status_code,
+                200,
             )
-            self.assertRedirects(response, reverse("admin_password_reset_done"))
-            done = self.client.get(reverse("admin_password_reset_done"))
-            self.assertContains(done, "No email was sent")
-            self.assertContains(done, "same whether or not")
-        self.assertEqual(len(mail.outbox), 0)
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
-        EMAIL_HOST="",
-        EMAIL_HOST_USER="",
-        EMAIL_HOST_PASSWORD="",
-        DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
-    )
-    def test_password_reset_requests_are_rate_limited(self):
-        for _ in range(5):
-            response = self.client.post(
-                reverse("admin_password_reset"),
-                {"email": "unknown@example.test"},
-            )
-            self.assertEqual(response.status_code, 302)
-        response = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": "unknown@example.test"},
-        )
-        self.assertEqual(response.status_code, 429)
-        self.assertIn("Retry-After", response)
-        throttle_rows = AdminLoginThrottle.objects.count()
-        response = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": "another-address@example.test"},
-        )
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(AdminLoginThrottle.objects.count(), throttle_rows)
+        limited = self.client.post(url, payload, REMOTE_ADDR="198.51.100.200")
+        self.assertEqual(limited.status_code, 429)
+        self.assertTrue(limited.has_header("Retry-After"))
+        self.assertNotIn(b"Incorrect-Current-Password", limited.content)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password(self.CURRENT_PASSWORD))
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
-        EMAIL_HOST="",
-        EMAIL_HOST_USER="",
-        EMAIL_HOST_PASSWORD="",
-        DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
-    )
-    def test_password_reset_email_limit_applies_across_ip_addresses(self):
-        for last_octet in range(1, 6):
-            response = self.client.post(
-                reverse("admin_password_reset"),
-                {"email": "owner@example.test"},
-                REMOTE_ADDR=f"198.51.100.{last_octet}",
-            )
-            self.assertEqual(response.status_code, 302)
-        throttle_rows = AdminLoginThrottle.objects.count()
-        response = self.client.post(
-            reverse("admin_password_reset"),
-            {"email": "owner@example.test"},
-            REMOTE_ADDR="198.51.100.10",
+    def test_password_change_requires_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        response = client.post(
+            reverse("admin_password_change"),
+            {
+                "old_password": self.CURRENT_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
         )
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(AdminLoginThrottle.objects.count(), throttle_rows)
+        self.assertEqual(response.status_code, 403)
 
-    @override_settings(PASSWORD_RESET_TIMEOUT=1)
-    def test_expired_reset_token_is_rejected(self):
-        uid = urlsafe_base64_encode(force_bytes(self.owner.pk))
-        token = default_token_generator.make_token(self.owner)
-        reset_url = reverse(
-            "admin_password_reset_confirm",
-            kwargs={"uidb64": uid, "token": token},
-        )
-        later = datetime.now() + timedelta(seconds=2)
-        with patch.object(default_token_generator, "_now", return_value=later):
-            response = self.client.get(reset_url)
-        self.assertContains(response, "invalid, expired, or has already been used")
-
-    def test_weak_password_is_rejected_by_server_side_validators(self):
-        uid = urlsafe_base64_encode(force_bytes(self.owner.pk))
-        token = default_token_generator.make_token(self.owner)
-        reset_url = reverse(
-            "admin_password_reset_confirm",
-            kwargs={"uidb64": uid, "token": token},
-        )
-        confirm_url = self.client.get(reset_url)["Location"]
-        response = self.client.post(
-            confirm_url,
-            {"new_password1": "weak", "new_password2": "weak"},
-        )
-        self.assertContains(response, "at least 12 characters")
+    def test_completion_page_cannot_be_used_to_fake_a_success(self):
+        response = self.client.get(reverse("admin_password_change_complete"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response["Location"])

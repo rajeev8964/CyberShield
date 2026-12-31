@@ -7,9 +7,18 @@
             <dt>Name</dt><dd>{{ request.user.get_full_name|default:request.user.username }}</dd>
             <dt>Username</dt><dd>{{ request.user.username }}</dd>
             <dt>Email</dt><dd>{{ request.user.email|default:"Not configured" }}</dd>
+            <dt>Recovery email</dt>
+            <dd>
+                {% if recovery_email %}{{ recovery_email }}{% else %}Not configured{% endif %}
+                {% if recovery_email_verified %}
+                    <span class="status status-completed">Verified</span>
+                {% else %}
+                    <span class="status status-pending">Verification required</span>
+                {% endif %}
+            </dd>
             <dt>Staff access</dt><dd>Enabled</dd>
         </dl>
-        <a class="button" href="{% url 'admin:password_change' %}">Change Password</a>
+        <a class="button" href="{% url 'admin_password_change' %}">Change Password</a>
     </section>
     <section class="panel">
         <h2>Security Settings</h2>
@@ -18,6 +27,7 @@
             <li><span>Secure cookies</span><strong>Enabled</strong></li>
             <li><span>Login throttling</span><strong>Enabled</strong></li>
             <li><span>Private document access</span><strong>Permission-gated</strong></li>
+            <li><span>Password policy</span><strong>12+ characters with complexity checks</strong></li>
         </ul>
     </section>
 </div>

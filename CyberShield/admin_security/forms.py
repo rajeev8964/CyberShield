@@ -1,24 +1,24 @@
-import logging
 import hashlib
 import hmac
 from datetime import timedelta
-from smtplib import SMTPException
 
+from django import forms
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
-from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm
-from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.core.mail import EmailMultiAlternatives
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordChangeForm,
+    SetPasswordForm,
+)
+from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.template import loader
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+
 from business.models import AdminActivity
-from .email_backend import EmailDeliveryError
 from .models import AdminLoginThrottle, SecurityPolicy
 
 
-logger = logging.getLogger(__name__)
 LOGIN_WINDOW = timedelta(minutes=15)
 
 
@@ -162,58 +162,6 @@ class AdminAuthenticationForm(AuthenticationForm):
         return self.cleaned_data
 
 
-class PasswordResetDeliveryError(RuntimeError):
-    pass
-
-
-class AdminPasswordResetForm(PasswordResetForm):
-    def get_users(self, email):
-        for user in super().get_users(email):
-            if not user.is_staff:
-                continue
-            recovery_email = getattr(user, "admin_recovery_email", None)
-            if (
-                recovery_email
-                and recovery_email.is_verified_for(user)
-                and user.email.casefold() == email.casefold()
-            ):
-                yield user
-
-    def send_mail(
-        self,
-        subject_template_name,
-        email_template_name,
-        context,
-        from_email,
-        to_email,
-        html_email_template_name=None,
-    ):
-        subject = loader.render_to_string(subject_template_name, context)
-        subject = "".join(subject.splitlines())
-        body = loader.render_to_string(email_template_name, context)
-        message = EmailMultiAlternatives(subject, body, from_email, [to_email])
-        if html_email_template_name is not None:
-            html_body = loader.render_to_string(html_email_template_name, context)
-            message.attach_alternative(html_body, "text/html")
-
-        try:
-            delivered = message.send(fail_silently=False)
-        except (EmailDeliveryError, ImproperlyConfigured, OSError, SMTPException) as exc:
-            logger.error(
-                "Admin password reset email delivery failed (%s).",
-                type(exc).__name__,
-            )
-            raise PasswordResetDeliveryError(
-                "Admin password reset email delivery failed."
-            ) from None
-        if delivered != 1:
-            logger.error("Admin password reset email backend did not accept the message.")
-            raise PasswordResetDeliveryError(
-                "Admin password reset email delivery failed."
-            )
-        return delivered
-
-
 class AdminSetPasswordForm(SetPasswordForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -233,11 +181,84 @@ class AdminSetPasswordForm(SetPasswordForm):
     def clean(self):
         cleaned_data = super().clean()
         password = cleaned_data.get("new_password1")
+        if password and len(password) < 12:
+            self.add_error(
+                "new_password2",
+                ValidationError("Choose a password with at least 12 characters."),
+            )
         if password and self.user.check_password(password):
             self.add_error(
                 "new_password2",
                 ValidationError(
                     "Choose a password different from your current password."
                 ),
+            )
+        return cleaned_data
+
+
+class AdminRecoveryOtpForm(forms.Form):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for index in range(1, 7):
+            self.fields[f"digit{index}"] = forms.RegexField(
+                regex=r"^[0-9]$",
+                max_length=1,
+                strip=False,
+                widget=forms.TextInput(
+                    attrs={
+                        "inputmode": "numeric",
+                        "maxlength": "1",
+                        "pattern": "[0-9]",
+                        "autocomplete": (
+                            "one-time-code" if index == 1 else "off"
+                        ),
+                        "class": "otp-digit",
+                    }
+                ),
+                error_messages={"invalid": "Enter a valid six-digit code."},
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        digits = [cleaned_data.get(f"digit{index}") for index in range(1, 7)]
+        if all(digits):
+            cleaned_data["otp"] = "".join(digits)
+        return cleaned_data
+
+
+class AdminPasswordChangeForm(PasswordChangeForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["old_password"].label = "Current password"
+        self.fields["new_password1"].label = "New password"
+        self.fields["new_password2"].label = "Confirm new password"
+        self.fields["old_password"].widget.attrs.update(
+            {
+                "autocomplete": "current-password",
+                "class": "password-input",
+            }
+        )
+        self.fields["new_password1"].widget.attrs.update(
+            {
+                "autocomplete": "new-password",
+                "class": "password-input",
+                "minlength": "12",
+            }
+        )
+        self.fields["new_password2"].widget.attrs.update(
+            {
+                "autocomplete": "new-password",
+                "class": "password-input",
+                "minlength": "12",
+            }
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        password = cleaned_data.get("new_password2")
+        if password and len(password) < 12:
+            self.add_error(
+                "new_password2",
+                ValidationError("Choose a password with at least 12 characters."),
             )
         return cleaned_data
