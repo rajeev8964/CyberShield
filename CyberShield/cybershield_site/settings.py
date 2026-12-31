@@ -7,6 +7,9 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").strip().lower() == "true"
+NEW_YEAR_POPUP_ENABLED = os.environ.get(
+    "NEW_YEAR_POPUP_ENABLED", "true"
+).strip().lower() == "true"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 data_dir = Path(
     os.environ.get(

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone as datetime_timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -5,7 +6,9 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.http import FileResponse, Http404, HttpResponse
+from django.templatetags.static import static
 from django.urls import include, path, reverse, reverse_lazy
+from django.utils import timezone
 from django.views.generic.base import RedirectView
 
 from admin_security.forms import AdminPasswordResetForm, AdminSetPasswordForm
@@ -35,6 +38,23 @@ IMAGE_FILES = {
     "vaibhav-shukla-profile.webp",
 }
 
+NEW_YEAR_POPUP_DISABLES_AT = datetime(
+    2027, 1, 7, 18, 30, tzinfo=datetime_timezone.utc
+)
+
+
+def _new_year_popup_assets_available():
+    module_dir = Path(settings.BASE_DIR, "static", "new-year-2027")
+    return (module_dir / "popup.js").is_file() and (module_dir / "popup.css").is_file()
+
+
+def _new_year_popup_should_load():
+    return (
+        getattr(settings, "NEW_YEAR_POPUP_ENABLED", False)
+        and timezone.now() < NEW_YEAR_POPUP_DISABLES_AT
+        and _new_year_popup_assets_available()
+    )
+
 
 def serve_site_file(request, filename):
     if filename not in SITE_FILES:
@@ -48,7 +68,19 @@ def serve_site_file(request, filename):
         if filename in {"vinit-jatola-profile.webp", "vaibhav-shukla-profile.webp"}
         else None
     )
-    response = FileResponse(file_path.open("rb"), content_type=content_type)
+    if filename == "index.html" and _new_year_popup_should_load():
+        content = file_path.read_text(encoding="utf-8")
+        loader = (
+            '<script defer src="'
+            + static("new-year-2027/popup.js")
+            + '" data-stylesheet="'
+            + static("new-year-2027/popup.css")
+            + '"></script>'
+        )
+        content = content.replace("</html>", loader + "</html>", 1)
+        response = HttpResponse(content, content_type="text/html; charset=utf-8")
+    else:
+        response = FileResponse(file_path.open("rb"), content_type=content_type)
     if filename in IMAGE_FILES:
         # Cache large, unchanged image assets so repeat visits do not download them again.
         response["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"

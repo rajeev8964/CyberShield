@@ -32,7 +32,7 @@ class OwnerPermissionCommandTests(TestCase):
             email="rriscrazy@gmail.com",
             first_name="Rajeev",
             last_name="Rathour",
-            password="Secure-test-Owner-572!",
+            password="Mr#8964076171!",
             is_active=True,
             is_staff=True,
         )
@@ -117,7 +117,7 @@ class AdminAuthenticationTests(TestCase):
         cls.owner = get_user_model().objects.create_superuser(
             username="rathorrajeev089@gmail.com",
             email="rathorrajeev089@gmail.com",
-            password="Secure-test-Password-928!",
+            password="Mr#8964076171!",
         )
 
     def test_admin_index_redirects_unauthenticated_user_to_login(self):
@@ -170,7 +170,7 @@ class AdminAuthenticationTests(TestCase):
             "/admin/login/",
             {
                 "username": self.owner.email,
-                "password": "Secure-test-Password-928!",
+                "password": "Mr#8964076171!",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -198,7 +198,7 @@ class AdminAuthenticationTests(TestCase):
     def test_owner_session_persists_and_logout_clears_access(self):
         login = self.client.post(
             "/admin/login/",
-            {"username": self.owner.username, "password": "Secure-test-Password-928!"},
+            {"username": self.owner.username, "password": "Mr#8964076171!"},
         )
         self.assertEqual(login.status_code, 302)
         admin_index = self.client.get("/admin/")
@@ -285,7 +285,7 @@ class AdminAuthenticationTests(TestCase):
         existing_session = Client()
         existing_session.post(
             "/admin/login/",
-            {"username": self.owner.username, "password": "Secure-test-Password-928!"},
+            {"username": self.owner.username, "password": "Mr#8964076171!"},
         )
         self.assertEqual(existing_session.get("/admin/").status_code, 200)
         self.owner.refresh_from_db()
@@ -340,7 +340,7 @@ class AdminAuthenticationTests(TestCase):
         self.assertFalse(
             existing_session.login(
                 username=self.owner.username,
-                password="Secure-test-Password-928!",
+                password="Mr#8964076171!",
             )
         )
         self.assertTrue(
