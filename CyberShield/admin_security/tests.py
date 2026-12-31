@@ -242,6 +242,7 @@ class AdminAuthenticationTests(TestCase):
         self.assertNotEqual(owner.password, password)
         self.assertTrue(owner.check_password(password))
 
+    @patch("admin_security.management.commands.create_admin_account.sys.stdin.isatty", new=lambda: True)
     def test_requested_admin_setup_creates_active_staff_account_with_hashed_password(self):
         password = "Secure-Rajeev-Password-738!"
         with patch(
