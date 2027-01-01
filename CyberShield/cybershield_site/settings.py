@@ -5,6 +5,8 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from admin_security.founder_identity import FOUNDER_USERNAME
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").strip().lower() == "true"
@@ -132,7 +134,10 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "admin_security.validators.PasswordComplexityValidator"},
 ]
 ADMIN_RECOVERY_EMAIL = os.environ.get("ADMIN_RECOVERY_EMAIL", "").strip()
-ADMIN_RECOVERY_USERNAME = os.environ.get("ADMIN_RECOVERY_USERNAME", "").strip()
+ADMIN_RECOVERY_USERNAME = os.environ.get(
+    "ADMIN_RECOVERY_USERNAME",
+    FOUNDER_USERNAME,
+).strip()
 OTP_HASH_SECRET = os.environ.get("OTP_HASH_SECRET", "").strip()
 OTP_EXPIRY_SECONDS = int(os.environ.get("OTP_EXPIRY_SECONDS", "300"))
 OTP_RESEND_COOLDOWN_SECONDS = int(
