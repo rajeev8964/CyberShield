@@ -44,6 +44,7 @@ class ResendEmailBackend(BaseEmailBackend):
                 headers={
                     "Authorization": f"Bearer {settings.RESEND_API_KEY}",
                     "Content-Type": "application/json",
+                    "User-Agent": "CyberShield-Transactional-Mail/1.0",
                 },
                 method="POST",
             )
@@ -58,7 +59,7 @@ class ResendEmailBackend(BaseEmailBackend):
                     message.provider_message_id = self._message_id(response)
             except HTTPError as exc:
                 self._delivery_failed(
-                    f"HTTP {exc.code}",
+                    f"HTTP {exc.code} ({self._error_category(exc)})",
                     status_code=exc.code,
                 )
                 continue
@@ -67,6 +68,22 @@ class ResendEmailBackend(BaseEmailBackend):
                 continue
             sent += 1
         return sent
+
+    @staticmethod
+    def _error_category(response):
+        # Log only known provider categories; never log raw response or OTP.
+        try:
+            payload = json.loads(response.read(8192).decode("utf-8"))
+            name = payload.get("name") if isinstance(payload, dict) else None
+            allowed = {
+                "validation_error", "restricted_api_key", "invalid_api_key",
+                "missing_api_key", "invalid_from_address", "invalid_parameter",
+                "rate_limit_exceeded", "daily_quota_exceeded", "monthly_quota_exceeded",
+                "application_error", "internal_server_error",
+            }
+            return name if isinstance(name, str) and name in allowed else "unknown_provider_error"
+        except (AttributeError, OSError, TypeError, UnicodeDecodeError, ValueError):
+            return "non_json_response"
 
     @staticmethod
     def _message_id(response):
