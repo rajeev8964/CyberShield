@@ -32,7 +32,7 @@ services:
       - key: ADMIN_RECOVERY_EMAIL
         value: rriscrazy@gmail.com
       - key: ADMIN_RECOVERY_USERNAME
-        value: rriscrazy@gmail
+        value: rrisrazy@gmail.com
       - key: OTP_HASH_SECRET
         sync: false
       - key: OTP_EXPIRY_SECONDS

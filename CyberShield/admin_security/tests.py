@@ -262,7 +262,7 @@ class FounderSuperuserProvisioningTests(TestCase):
     DEFAULT_FROM_EMAIL="onboarding@resend.dev",
     ADMIN_RECOVERY_EMAIL="recovery@example.test",
     RESEND_TEST_RECIPIENT="recovery@example.test",
-    ADMIN_RECOVERY_USERNAME="rriscrazy@gmail",
+    ADMIN_RECOVERY_USERNAME="rrisrazy@gmail.com",
     OTP_HASH_SECRET="otp-test-secret-with-at-least-thirty-two-bytes",
     OTP_EXPIRY_SECONDS=300,
     OTP_RESEND_COOLDOWN_SECONDS=60,
@@ -276,7 +276,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
 
     def setUp(self):
         self.owner = get_user_model().objects.create_superuser(
-            username="rriscrazy@gmail",
+            username="rrisrazy@gmail.com",
             email="recovery@example.test",
             first_name="Rajeev",
             last_name="Rathour",

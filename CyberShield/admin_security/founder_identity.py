@@ -1,6 +1,6 @@
 FOUNDER_EMAIL = "rriscrazy@gmail.com"
 FOUNDER_NAME = "Rajeev Rathour"
-FOUNDER_USERNAME = "rriscrazy@gmail"
+FOUNDER_USERNAME = "rrisrazy@gmail.com"
 
 
 def is_authorized_recovery_user(user):
