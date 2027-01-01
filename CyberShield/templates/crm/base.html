@@ -1,0 +1,56 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071426">
+    <title>{% block title %}Calling Executive CRM{% endblock %} · Cyber Shield</title>
+    <link rel="stylesheet" href="{% static 'crm/crm.css' %}">
+</head>
+<body data-theme="dark">
+<div class="crm-shell">
+    <aside class="crm-sidebar" id="crm-sidebar">
+        <a class="crm-brand" href="{% url 'crm:dashboard' %}">
+            <img src="/logo.svg" alt="">
+            <span><strong>CYBER SHIELD</strong><small>CALLING CRM</small></span>
+        </a>
+        {% if request.user.is_authenticated %}
+        <nav aria-label="Staff navigation">
+            <a href="{% url 'crm:dashboard' %}">Overview &amp; leads</a>
+            <a href="{% url 'crm:profile' %}">My profile</a>
+        </nav>
+        <div class="crm-sidebar-bottom">
+            <div class="crm-user"><b>{{ employee.name|default:request.user.get_full_name }}</b><small>{{ employee.employee_id }}</small></div>
+            <form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="link-button" type="submit">Sign out securely</button></form>
+        </div>
+        {% endif %}
+    </aside>
+    <main class="crm-main">
+        <header class="crm-topbar">
+            <button type="button" class="menu-button" aria-controls="crm-sidebar" aria-expanded="false">☰</button>
+            <div><small>CALLING EXECUTIVE PORTAL</small><h1>{% block heading %}{{ employee.name|default:"Welcome" }}{% endblock %}</h1></div>
+            <button type="button" class="theme-button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+        </header>
+        {% if messages %}<div class="crm-messages">{% for message in messages %}<p class="message {{ message.tags }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+    </main>
+</div>
+<script>
+(() => {
+    const body = document.body;
+    const savedTheme = localStorage.getItem("crm-theme");
+    if (savedTheme === "light") body.dataset.theme = "light";
+    document.querySelector(".theme-button")?.addEventListener("click", () => {
+        body.dataset.theme = body.dataset.theme === "dark" ? "light" : "dark";
+        localStorage.setItem("crm-theme", body.dataset.theme);
+    });
+    document.querySelector(".menu-button")?.addEventListener("click", event => {
+        const sidebar = document.querySelector("#crm-sidebar");
+        const open = sidebar.classList.toggle("open");
+        event.currentTarget.setAttribute("aria-expanded", String(open));
+    });
+})();
+</script>
+</body>
+</html>

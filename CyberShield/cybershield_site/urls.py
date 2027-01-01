@@ -4,6 +4,7 @@ from xml.etree import ElementTree as ET
 
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.auth import views as auth_views
 from django.http import FileResponse, Http404, HttpResponse
 from django.templatetags.static import static
 from django.urls import include, path, reverse, reverse_lazy
@@ -179,6 +180,22 @@ urlpatterns = [
         name="private-download",
     ),
     path("api/", include("business.urls")),
+    path(
+        "staff/reset/<uidb64>/<token>/",
+        auth_views.PasswordResetConfirmView.as_view(
+            template_name="crm/password_reset_confirm.html",
+            success_url=reverse_lazy("password_reset_complete"),
+        ),
+        name="password_reset_confirm",
+    ),
+    path(
+        "staff/reset/complete/",
+        auth_views.PasswordResetCompleteView.as_view(
+            template_name="crm/password_reset_complete.html"
+        ),
+        name="password_reset_complete",
+    ),
+    path("", include("business.crm_urls")),
     path(
         "admin/dashboard",
         RedirectView.as_view(pattern_name="admin:index", permanent=False),

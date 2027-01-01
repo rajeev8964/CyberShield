@@ -1,0 +1,29 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071426">
+    <title>Staff sign in · Cyber Shield</title>
+    <link rel="stylesheet" href="{% static 'crm/crm.css' %}">
+</head>
+<body class="login-page" data-theme="dark">
+<main class="login-card">
+    <a class="crm-brand login-brand" href="/"><img src="/logo.svg" alt=""><span><strong>CYBER SHIELD</strong><small>CALLING EXECUTIVE PORTAL</small></span></a>
+    <div class="login-intro"><span class="eyebrow">SECURE STAFF ACCESS</span><h1>Welcome back</h1><p>Sign in with the employee ID or email provided by your administrator.</p></div>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="{% url 'crm:login' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <label for="username">Employee ID or email</label>
+        <input id="username" name="username" autocomplete="username" required autofocus maxlength="254">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="primary-button wide" type="submit">Sign in securely <span aria-hidden="true">→</span></button>
+    </form>
+    <a class="subtle-link" href="{% url 'crm:forgot-password' %}">Forgot your password?</a>
+    <p class="login-foot">Accounts are created by Cyber Shield administrators. Public registration is disabled.</p>
+</main>
+</body>
+</html>

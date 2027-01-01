@@ -1,0 +1,16 @@
+{% extends "crm/base.html" %}
+{% block title %}Interested client requirements{% endblock %}
+{% block heading %}Interested client requirements{% endblock %}
+{% block content %}
+<section class="panel narrow-panel"><p class="eyebrow">LEAD {{ lead.lead_id }}</p><p>Capture the client's requirements for founder review. This submits a request; it does not approve or start a project.</p>
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        {% endfor %}
+        {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button class="primary-button" type="submit">Submit for founder review</button>
+    </form>
+</section>
+{% endblock %}

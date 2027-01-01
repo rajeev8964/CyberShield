@@ -11,6 +11,7 @@ from django.db.models import Count
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils.html import format_html
+from django.utils import timezone
 
 from .models import (
     AdminActivity,
@@ -466,17 +467,29 @@ class InvoiceAdmin(AuditedModelAdmin):
 
 @admin.register(Payment)
 class PaymentAdmin(AuditedModelAdmin):
-    list_display = ("invoice", "amount", "received_at", "reference", "method", "recorded_by")
-    list_filter = ("received_at", "method")
+    list_display = ("invoice", "amount", "received_at", "reference", "method", "verified", "recorded_by")
+    list_filter = ("received_at", "method", "verified")
     search_fields = ("invoice__number", "invoice__client__name", "reference")
     autocomplete_fields = ("invoice",)
-    readonly_fields = ("recorded_by",)
-    export_fields = ("invoice", "amount", "received_at", "reference", "method")
+    readonly_fields = ("recorded_by", "verified_by", "verified_at")
+    export_fields = ("invoice", "amount", "received_at", "reference", "method", "verified")
     actions = (export_selected_csv,)
 
     def save_model(self, request, obj, form, change):
         if not change and not obj.recorded_by_id:
             obj.recorded_by = request.user
+        was_verified = (
+            type(obj)._default_manager.filter(pk=obj.pk)
+            .values_list("verified", flat=True)
+            .first()
+            if change else False
+        )
+        if obj.verified and not was_verified:
+            obj.verified_by = request.user
+            obj.verified_at = timezone.now()
+        elif not obj.verified:
+            obj.verified_by = None
+            obj.verified_at = None
         super().save_model(request, obj, form, change)
 
 

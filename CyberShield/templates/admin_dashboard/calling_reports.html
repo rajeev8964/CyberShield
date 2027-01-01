@@ -1,0 +1,17 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel"><div class="section-heading"><div><p class="eyebrow">DATABASE-DRIVEN ANALYTICS</p><h2>Calling activity</h2><p>From {{ start|date:"M j, Y" }} to today</p></div><a class="button" href="{% url 'dashboard:calling-reports-export' %}?period={{ period }}">Export authorized Excel report</a></div>
+    <nav class="report-filters" aria-label="Report period"><a href="?period=day">Daily</a><a href="?period=week">Weekly</a><a href="?period=month">Monthly</a></nav>
+    <div class="report-grid">
+        <article class="report-card"><span>Lead assignments</span><strong>{{ leads }}</strong></article>
+        <article class="report-card"><span>Attempted calls</span><strong>{{ attempted }}</strong></article>
+        <article class="report-card"><span>Completed calls</span><strong>{{ completed }}</strong></article>
+        <article class="report-card"><span>Interested clients</span><strong>{{ interested }}</strong></article>
+        <article class="report-card"><span>Follow-up calls</span><strong>{{ follow_ups }}</strong></article>
+        <article class="report-card"><span>Project conversions</span><strong>{{ conversions }}</strong></article>
+        <article class="report-card"><span>Conversion rate</span><strong>{{ conversion_rate|floatformat:1 }}%</strong></article>
+        <article class="report-card"><span>Verified recorded revenue</span><strong>₹{{ revenue }}</strong></article>
+        <article class="report-card"><span>Commission records</span><strong>₹{{ commission_total }}</strong></article>
+    </div>
+</section>
+{% endblock %}

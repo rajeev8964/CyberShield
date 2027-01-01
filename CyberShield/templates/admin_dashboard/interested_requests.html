@@ -1,0 +1,7 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel"><div class="section-heading"><div><p class="eyebrow">FOUNDER REVIEW</p><h2>Interested client requests</h2></div>
+    <form method="get"><select name="status"><option value="">All requests</option><option value="pending" {% if request.GET.status == "pending" %}selected{% endif %}>Pending review</option><option value="approved" {% if request.GET.status == "approved" %}selected{% endif %}>Approved</option><option value="rejected" {% if request.GET.status == "rejected" %}selected{% endif %}>Rejected</option></select><button class="button" type="submit">Filter</button></form></div>
+    {% if items %}<div class="table-wrap"><table><thead><tr><th>Client</th><th>Service</th><th>Executive</th><th>Status</th><th>Submitted</th><th></th></tr></thead><tbody>{% for item in items %}<tr><td><strong>{{ item.client_name }}</strong><small>{{ item.business_name }} · {{ item.contact_number }}</small></td><td>{{ item.service }}</td><td>{{ item.executive.name }}</td><td>{{ item.get_status_display }}</td><td>{{ item.created_at|date:"M j, Y" }}</td><td><a href="{% url 'dashboard:calling-request-review' item.pk %}">Review</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><h3>No requests found</h3><p>New interested client submissions will appear here for review.</p></div>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "crm/base.html" %}
+{% block title %}Executive dashboard{% endblock %}
+{% block heading %}Good {{ employee.name }}{% endblock %}
+{% block content %}
+<section class="welcome-row">
+    <div><p class="eyebrow">YOUR CALLING WORKSPACE</p><p>Assigned leads and activity based on recorded CRM calls.</p></div>
+    <a class="secondary-button" href="{% url 'crm:profile' %}">Profile &amp; password</a>
+</section>
+<section class="kpi-grid" aria-label="Calling metrics">
+    <article class="kpi"><span>Assigned leads</span><strong>{{ total_leads }}</strong><small>{{ remaining_leads }} remaining</small></article>
+    <article class="kpi"><span>Calls today</span><strong>{{ today_calls }}</strong><small>{{ completed_calls }} recorded complete</small></article>
+    <article class="kpi"><span>Interested</span><strong>{{ interested_clients }}</strong><small>{{ not_interested }} not interested</small></article>
+    <article class="kpi"><span>Follow-ups due</span><strong>{{ pending_followups }}</strong><small>{{ overdue_followups|length }} overdue shown</small></article>
+    <article class="kpi"><span>Converted projects</span><strong>{{ converted_projects }}</strong><small>Founder-approved requests</small></article>
+    <article class="kpi"><span>Monthly target</span><strong>{{ target_progress }}%</strong><small>{{ month_calls }} / {{ calling_target }} calls</small><div class="progress-track"><span style="width:{{ target_progress }}%"></span></div></article>
+    <article class="kpi"><span>Pending commission</span><strong>₹{{ pending_commission }}</strong><small>Awaiting admin approval</small></article>
+    <article class="kpi"><span>Approved commission</span><strong>₹{{ approved_commission }}</strong><small>Awaiting manual payment</small></article>
+    <article class="kpi"><span>Paid commission</span><strong>₹{{ paid_commission }}</strong><small>Recorded by administrator</small></article>
+</section>
+<section class="panel">
+    <div class="section-heading"><div><p class="eyebrow">YOUR PIPELINE</p><h2>Assigned leads</h2></div><span class="muted">{{ total_leads }} total</span></div>
+    <form class="filters" method="get">
+        <input type="search" name="search" value="{{ search }}" placeholder="Search name, business, phone or email">
+        <select name="status"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="secondary-button" type="submit">Filter leads</button>
+    </form>
+    {% if leads %}
+    <div class="table-wrap"><table><thead><tr><th>Lead</th><th>Contact</th><th>Business</th><th>Status</th><th>Next action</th></tr></thead><tbody>
+    {% for lead in leads %}
+        <tr>
+            <td><strong>{{ lead.client_name }}</strong><small>{{ lead.lead_id }}{% if lead.source_lead_id %} · Source {{ lead.source_lead_id }}{% endif %}{% if lead.location %} · {{ lead.location }}{% endif %}</small></td>
+            <td>{% if lead.status != "do_not_call" and lead.status != "converted" %}<a href="tel:{{ lead.telephone_uri }}" class="call-button">Call Now</a>{% elif lead.status == "do_not_call" %}<span class="muted">Do not call</span>{% else %}<span class="muted">Converted</span>{% endif %}<small>{{ lead.phone }}</small></td>
+            <td>{{ lead.business_name|default:"—" }}{% if lead.email %}<small>{{ lead.email }}</small>{% endif %}</td>
+            <td><span class="status-chip">{{ lead.get_status_display }}</span></td>
+            <td>{% if lead.status != "do_not_call" and lead.status != "converted" %}<a class="text-link" href="{% url 'crm:lead-call' lead.pk %}">Record call / history</a>{% elif lead.status == "do_not_call" %}<span class="muted">Opted out — do not call</span>{% else %}<span class="muted">Founder-approved project</span>{% endif %}{% if lead.status == "interested" %}<a class="text-link" href="{% url 'crm:interest-request' lead.pk %}">Client requirements</a>{% endif %}</td>
+        </tr>
+    {% endfor %}
+    </tbody></table></div>
+    {% if lead_page.has_other_pages %}<nav class="crm-pagination" aria-label="Lead pages">{% if lead_page.has_previous %}<a href="?page={{ lead_page.previous_page_number }}&amp;search={{ search|urlencode }}&amp;status={{ status_filter|urlencode }}">Previous</a>{% endif %}<span>Page {{ lead_page.number }} of {{ lead_page.paginator.num_pages }}</span>{% if lead_page.has_next %}<a href="?page={{ lead_page.next_page_number }}&amp;search={{ search|urlencode }}&amp;status={{ status_filter|urlencode }}">Next</a>{% endif %}</nav>{% endif %}
+    {% else %}<div class="empty-state"><span>◎</span><h3>No matching leads</h3><p>Your assigned leads will appear here. If you expected a lead, contact an administrator.</p></div>{% endif %}
+</section>
+<div class="crm-two-col">
+    <section class="panel"><div class="section-heading"><div><p class="eyebrow">FOLLOW-UP REMINDERS</p><h2>Overdue follow-ups</h2></div></div>
+        {% for lead in overdue_followups %}<a class="reminder-row" href="{% url 'crm:lead-call' lead.pk %}"><strong>{{ lead.client_name }}</strong><small>Overdue · {{ lead.next_follow_up|date:"M j, g:i a" }} · {{ lead.phone }}</small></a>{% empty %}<div class="empty-state compact"><p>No overdue follow-ups.</p></div>{% endfor %}
+        {% for lead in upcoming_followups %}<a class="reminder-row" href="{% url 'crm:lead-call' lead.pk %}"><strong>{{ lead.client_name }}</strong><small>Upcoming · {{ lead.next_follow_up|date:"M j, g:i a" }} · {{ lead.phone }}</small></a>{% endfor %}
+    </section>
+    <section class="panel"><div class="section-heading"><div><p class="eyebrow">ACCOUNT UPDATES</p><h2>Notifications</h2></div></div>
+        {% for notification in notifications %}<div class="notification-row"><div><strong>{{ notification.title }}</strong><p>{{ notification.message }}</p><small>{{ notification.created_at|date:"M j, g:i a" }}</small></div><form method="post" action="{% url 'crm:notification-read' notification.pk %}">{% csrf_token %}<button class="small-button" type="submit">Done</button></form></div>{% empty %}<div class="empty-state compact"><p>No new notifications.</p></div>{% endfor %}
+    </section>
+</div>
+{% endblock %}

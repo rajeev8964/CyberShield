@@ -7,6 +7,7 @@
     <meta name="theme-color" content="#0b1220">
     <title>{{ section_title }} · Cyber Shield Control Center</title>
     <link rel="stylesheet" href="{% static 'admin_dashboard/dashboard.css' %}">
+    <link rel="stylesheet" href="{% static 'admin_dashboard/calling_crm.css' %}">
 </head>
 <body data-theme="dark">
 <div class="page-loader" aria-hidden="true"><span></span></div>
@@ -94,6 +95,16 @@
             <a class="nav-link {% if request.resolver_match.url_name == 'business_employee_changelist' %}active{% endif %}" href="{% url 'admin:business_employee_changelist' %}">
                 <svg class="nav-icon"><use href="#icon-users"/></svg><span>Team</span>
             </a>
+            {% endif %}
+            {% if request.user.is_superuser or perms.business.add_employee and perms.business.change_employee %}
+            <details class="nav-group" {% if 'calling-' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-users"/></svg><span>Calling CRM</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:calling-executives' %}">Calling executives</a>
+                <a href="{% url 'dashboard:calling-leads-import' %}">Import leads</a>
+                <a href="{% url 'dashboard:calling-interested-requests' %}">Interested clients</a>
+                <a href="{% url 'dashboard:calling-commissions' %}">Commissions</a>
+                <a href="{% url 'dashboard:calling-reports' %}">Calling reports</a>
+            </details>
             {% endif %}
             {% if perms.business.view_client and perms.business.view_enquiry and perms.business.view_project %}
             <a class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}" href="{% url 'dashboard:settings' %}">

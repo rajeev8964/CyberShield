@@ -1,0 +1,14 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel"><div class="section-heading"><div><p class="eyebrow">PAYMENT-BASED COMMISSIONS</p><h2>Commission rules</h2></div><form method="post">{% csrf_token %}<input type="hidden" name="action" value="generate"><button class="button button-primary" type="submit">Calculate eligible payments</button></form></div>
+    <p>Only recorded payments for founder-approved calling requests are eligible. Each payment, including partial payments, is calculated once. Commission status and payment are managed manually.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rule">{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}{% endfor %}<button class="button" type="submit">Add commission rule</button></form>
+</section>
+<section class="content-panel"><p class="eyebrow">EXECUTIVE EARNINGS</p><h2>Commission ledger</h2>
+    {% if commissions %}<div class="table-wrap"><table><thead><tr><th>Executive</th><th>Client project</th><th>Payment received</th><th>Eligible payment</th><th>Commission</th><th>Status</th><th>Action</th></tr></thead><tbody>{% for commission in commissions %}<tr><td>{{ commission.executive.name }}</td><td>{{ commission.project.project_code }} · {{ commission.project.name }}</td><td>{{ commission.payment.received_at|date:"M j, Y" }}</td><td>{{ commission.eligible_amount }} · {{ commission.payment.reference|default:"No reference" }}</td><td>{{ commission.amount }}<small>{{ commission.applied_rate }}{% if commission.rule.kind == "percentage" or not commission.rule %}%{% endif %}</small></td><td>{{ commission.get_status_display }}</td><td>
+        {% if commission.status == "pending" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="approve"><input type="hidden" name="commission_id" value="{{ commission.pk }}"><button class="button" type="submit">Approve</button></form>
+        {% elif commission.status == "approved" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="pay"><input type="hidden" name="commission_id" value="{{ commission.pk }}"><input name="payment_reference" maxlength="120" placeholder="Payment reference"><button class="button" type="submit">Mark paid</button></form>
+        {% else %}{{ commission.paid_at|date:"M j, Y" }}{% endif %}
+    </td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><h3>No commission records yet</h3><p>Once approved projects receive payments, use “Calculate eligible payments” to create pending records.</p></div>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="content-grid">
+<section class="content-panel"><p class="eyebrow">{{ item.lead.lead_id }} · {{ item.executive.name }}</p><h2>{{ item.client_name }} · {{ item.service }}</h2>
+    <dl class="detail-list"><dt>Business</dt><dd>{{ item.business_name|default:"—" }}</dd><dt>Contact</dt><dd>{{ item.contact_number }} · {{ item.email }}</dd><dt>Location</dt><dd>{{ item.location|default:"—" }}</dd><dt>Website</dt><dd>{{ item.existing_website|default:"—" }} · {{ item.get_website_type_display }}</dd><dt>Budget</dt><dd>{{ item.estimated_budget|default:"Not provided" }}</dd><dt>Completion</dt><dd>{{ item.preferred_completion_date|default:"Flexible" }}</dd><dt>Features</dt><dd>{{ item.required_features|linebreaksbr|default:"—" }}</dd><dt>Requirements</dt><dd>{{ item.project_requirements|linebreaksbr }}</dd><dt>Notes</dt><dd>{{ item.additional_notes|linebreaksbr|default:"—" }}</dd></dl>
+</section>
+<section class="content-panel"><p class="eyebrow">ADMIN DECISION</p><h2>{{ item.get_status_display }}</h2><p>Approval creates or reuses a client and project record. It does not record a payment.</p>
+    <form method="post">{% csrf_token %}{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}{% endfor %}
+    <button class="button button-primary" type="submit">Save review decision</button></form>
+    {% if item.project %}<p>Project: <a href="{% url 'dashboard:project-detail' item.project.pk %}">{{ item.project.project_code }} · {{ item.project.name }}</a></p>{% endif %}
+</section></div>
+{% endblock %}

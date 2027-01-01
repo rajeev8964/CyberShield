@@ -1,0 +1,25 @@
+{% extends "crm/base.html" %}
+{% block title %}Call {{ lead.client_name }}{% endblock %}
+{% block heading %}Call record · {{ lead.client_name }}{% endblock %}
+{% block content %}
+<div class="crm-two-col">
+    <section class="panel">
+        <p class="eyebrow">MANUAL CALL LOG</p><h2>{{ lead.business_name|default:lead.client_name }}</h2>
+        <p>{{ lead.phone }}{% if lead.email %} · {{ lead.email }}{% endif %}</p>
+        <a class="call-button call-button-large" href="tel:{{ lead.telephone_uri }}">Call Now using your phone</a>
+        <p class="hint">Opening your phone dialer does not record a completed call. Return here after the call to save its outcome.</p>
+        <form method="post">
+            {% csrf_token %}
+            {% for field in form %}
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+            {% endfor %}
+            {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            <button class="primary-button" type="submit">Save call outcome</button>
+        </form>
+    </section>
+    <section class="panel"><p class="eyebrow">PRESERVED HISTORY</p><h2>Call history</h2>
+        {% for call in history %}<article class="history-entry"><strong>{{ call.get_outcome_display }}</strong><small>{{ call.called_at|date:"M j, Y · g:i a" }} · {{ call.employee.name }}</small>{% if call.notes %}<p>{{ call.notes }}</p>{% endif %}{% if call.next_follow_up %}<small>Follow up: {{ call.next_follow_up|date:"M j, Y · g:i a" }}</small>{% endif %}</article>{% empty %}<div class="empty-state compact"><p>No calls have been recorded for this lead.</p></div>{% endfor %}
+    </section>
+</div>
+{% endblock %}

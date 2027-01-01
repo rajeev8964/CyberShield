@@ -1,0 +1,20 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">SECURE DATA IMPORT</p><h2>Import leads</h2></div><a class="button" href="{% url 'dashboard:calling-leads-template' %}">Download Excel template</a></div>
+    <p>CSV or XLSX, up to 5 MB and 500 rows. Required columns: client name and phone. Existing phone/email duplicates are skipped. Upload data is validated on the server.</p>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    {% if summary %}
+        <div class="import-summary"><strong>Import complete</strong><span>Created {{ summary.created }}</span><span>Duplicates skipped {{ summary.duplicates }}</span><span>Invalid rows skipped {{ summary.invalid }}</span></div>
+        <a class="button" href="{% url 'dashboard:calling-leads-import' %}">Import another file</a>
+    {% elif rows_json %}
+        <h3>Preview (first 8 rows)</h3><div class="table-wrap"><table><thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in preview %}<tr>{% for value in row %}<td>{{ value|truncatechars:60 }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="import"><textarea hidden name="rows_json">{{ rows_json }}</textarea>
+            <div class="mapping-grid">{% for field,label in field_labels %}<label>{{ label }}{% if field == "client_name" or field == "phone" %}<b>*</b>{% endif %}<select name="map_{{ field }}"><option value="">Do not map</option>{% for header in headers %}<option value="{{ header }}" {% if header|lower == label|lower %}selected{% endif %}>{{ header }}</option>{% endfor %}</select></label>{% endfor %}</div>
+            <button class="button button-primary" type="submit">Validate and import leads</button>
+        </form>
+    {% else %}
+        <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="preview"><label for="lead-file">Lead spreadsheet (.xlsx or .csv)</label><input id="lead-file" type="file" name="file" accept=".xlsx,.csv" required><button class="button button-primary" type="submit">Preview file and map columns</button></form>
+    {% endif %}
+</section>
+{% endblock %}

@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, transaction
 from django.utils import timezone
 from django.utils.deconstruct import deconstructible
@@ -70,6 +70,7 @@ class Employee(models.Model):
         FINANCE = "finance", "Finance"
         SUPPORT = "support", "Support"
         HR = "hr", "Human resources"
+        CALLING_EXECUTIVE = "calling_executive", "Calling executive"
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
@@ -91,6 +92,13 @@ class Employee(models.Model):
     designation = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    calling_target = models.PositiveIntegerField(default=0)
+    commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("100.00"))],
+    )
     profile_picture = models.FileField(
         storage=private_storage,
         upload_to=profile_picture_path,
@@ -447,6 +455,15 @@ class Project(models.Model):
         ):
             for document in self.documents.all():
                 document.move_to_status_folder()
+            calling_request = InterestedClientRequest.objects.filter(
+                project_id=self.pk
+            ).select_related("executive").first()
+            if calling_request:
+                ExecutiveNotification.objects.create(
+                    employee=calling_request.executive,
+                    title="Project status updated",
+                    message=f"{self.name} is now {self.get_status_display()}.",
+                )
 
     def __str__(self):
         return self.name
@@ -558,6 +575,15 @@ class Payment(models.Model):
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
     )
+    verified = models.BooleanField(default=False)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="verified_client_payments",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -741,6 +767,281 @@ class PublicSubmissionThrottle(models.Model):
     class Meta:
         verbose_name = "Public submission throttle"
         verbose_name_plural = "Public submission throttles"
+
+
+class Lead(models.Model):
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        CONTACTED = "contacted", "Contacted"
+        INTERESTED = "interested", "Interested"
+        NOT_INTERESTED = "not_interested", "Not interested"
+        FOLLOW_UP = "follow_up", "Follow-up required"
+        NOT_REACHABLE = "not_reachable", "Not reachable"
+        WRONG_NUMBER = "wrong_number", "Wrong number"
+        PROPOSAL = "proposal", "Proposal requested"
+        CONVERTED = "converted", "Converted"
+        DO_NOT_CALL = "do_not_call", "Do not call"
+
+    lead_id = models.CharField(max_length=40, unique=True, blank=True)
+    source_lead_id = models.CharField(max_length=40, blank=True)
+    client_name = models.CharField(max_length=160)
+    business_name = models.CharField(max_length=160, blank=True)
+    phone = models.CharField(
+        max_length=32,
+        validators=[
+            RegexValidator(regex=r"^(?=(?:[^\d]*\d){7,20}[^\d]*$)[0-9+() .-]{7,32}$")
+        ],
+    )
+    email = models.EmailField(blank=True)
+    location = models.CharField(max_length=180, blank=True)
+    category = models.CharField(max_length=120, blank=True)
+    website_url = models.URLField(max_length=500, blank=True)
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    next_follow_up = models.DateTimeField(null=True, blank=True)
+    assigned_employee = models.ForeignKey(
+        Employee,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="calling_leads",
+    )
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_calling_leads",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        indexes = [
+            models.Index(fields=["assigned_employee", "status"]),
+            models.Index(fields=["phone"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.lead_id:
+            super().save(*args, **kwargs)
+            self.lead_id = f"CS-L-{self.pk:06d}"
+            type(self).objects.filter(pk=self.pk).update(lead_id=self.lead_id)
+            return
+        super().save(*args, **kwargs)
+
+    @property
+    def telephone_uri(self):
+        digits = "".join(character for character in self.phone if character.isdigit())
+        return f"+{digits}" if self.phone.strip().startswith("+") else digits
+
+    def __str__(self):
+        return f"{self.lead_id or 'New lead'} · {self.client_name}"
+
+
+class LeadAssignment(models.Model):
+    lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="assignment_history")
+    employee = models.ForeignKey(
+        Employee, on_delete=models.PROTECT, related_name="lead_assignments"
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    assigned_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-assigned_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.lead.lead_id} → {self.employee.name}"
+
+
+class LeadCall(models.Model):
+    lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="calls")
+    employee = models.ForeignKey(
+        Employee, on_delete=models.PROTECT, related_name="lead_calls"
+    )
+    outcome = models.CharField(max_length=20, choices=Lead.Status.choices)
+    notes = models.TextField(blank=True)
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    next_follow_up = models.DateTimeField(null=True, blank=True)
+    called_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-called_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "called_at"])]
+
+    def clean(self):
+        if self.duration_seconds is not None and self.duration_seconds > 86400:
+            raise ValidationError({"duration_seconds": "Duration must be less than 24 hours."})
+        if self.outcome == Lead.Status.FOLLOW_UP and not self.next_follow_up:
+            raise ValidationError({"next_follow_up": "A follow-up outcome needs a scheduled date."})
+        if self.outcome != Lead.Status.FOLLOW_UP and self.next_follow_up:
+            raise ValidationError({"next_follow_up": "Only follow-up outcomes can be scheduled."})
+        if self.next_follow_up and self.next_follow_up <= timezone.now():
+            raise ValidationError({"next_follow_up": "Follow-up time must be in the future."})
+        if self.outcome == Lead.Status.DO_NOT_CALL and self.next_follow_up:
+            raise ValidationError({"next_follow_up": "Do-not-call leads cannot have a follow-up."})
+
+    def __str__(self):
+        return f"{self.lead.lead_id} · {self.get_outcome_display()}"
+
+
+class InterestedClientRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    class WebsiteType(models.TextChoices):
+        NEW = "new", "New website"
+        REDESIGN = "redesign", "Redesign"
+        ECOMMERCE = "ecommerce", "E-commerce"
+        APPLICATION = "application", "Application"
+        OTHER = "other", "Other"
+
+    lead = models.ForeignKey(
+        Lead, on_delete=models.PROTECT, related_name="interested_requests"
+    )
+    executive = models.ForeignKey(
+        Employee, on_delete=models.PROTECT, related_name="interested_requests"
+    )
+    enquiry = models.OneToOneField(
+        Enquiry, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="calling_request",
+    )
+    client = models.ForeignKey(
+        Client, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="calling_requests",
+    )
+    project = models.OneToOneField(
+        Project, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="calling_request",
+    )
+    client_name = models.CharField(max_length=160)
+    business_name = models.CharField(max_length=160, blank=True)
+    contact_number = models.CharField(max_length=32)
+    email = models.EmailField(blank=True)
+    location = models.CharField(max_length=180, blank=True)
+    service = models.CharField(max_length=120)
+    existing_website = models.URLField(max_length=500, blank=True)
+    website_type = models.CharField(
+        max_length=20, choices=WebsiteType.choices, blank=True
+    )
+    estimated_budget = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    approved_quote = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    required_features = models.TextField(blank=True)
+    preferred_completion_date = models.DateField(null=True, blank=True)
+    project_requirements = models.TextField()
+    additional_notes = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    admin_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="reviewed_calling_requests",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.client_name} · {self.service}"
+
+
+class CommissionRule(models.Model):
+    class Kind(models.TextChoices):
+        PERCENTAGE = "percentage", "Percentage"
+        FIXED = "fixed", "Fixed amount"
+
+    name = models.CharField(max_length=120, unique=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    percentage = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("100.00"))],
+    )
+    fixed_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        if self.kind == self.Kind.PERCENTAGE and self.fixed_amount:
+            raise ValidationError({"fixed_amount": "Percentage rules cannot set a fixed amount."})
+        if self.kind == self.Kind.FIXED and self.percentage:
+            raise ValidationError({"percentage": "Fixed rules cannot set a percentage."})
+
+    def __str__(self):
+        return self.name
+
+
+class ExecutiveCommission(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        PAID = "paid", "Paid"
+
+    executive = models.ForeignKey(
+        Employee, on_delete=models.PROTECT, related_name="commissions"
+    )
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="executive_commissions")
+    payment = models.OneToOneField(
+        Payment, on_delete=models.PROTECT, related_name="executive_commission"
+    )
+    rule = models.ForeignKey(
+        CommissionRule, null=True, blank=True, on_delete=models.PROTECT
+    )
+    eligible_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    applied_rate = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    payment_reference = models.CharField(max_length=120, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="approved_executive_commissions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.executive.name} · {self.amount}"
+
+
+class ExecutiveNotification(models.Model):
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, related_name="crm_notifications"
+    )
+    title = models.CharField(max_length=160)
+    message = models.TextField(max_length=1000)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.employee.name} · {self.title}"
 
 
 class ServiceEntry(models.Model):

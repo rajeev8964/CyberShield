@@ -97,6 +97,22 @@ The dashboard derives counts and revenue from stored rows; an empty database sho
 
 The existing service directory is seeded from the current public page, and the Contact page reads active service options from Django. The Contact form now submits to a CSRF-protected endpoint, validates server-side, rate-limits submissions, prevents retries with an idempotency key, creates database records and admin notifications, and leaves consultations pending confirmation. Security audit requests require a target URL and authorization; no security testing is triggered.
 
+## Calling Executive CRM
+
+The public footer links to `/staff/login/`. Staff accounts are created only from **Founder Control Center → Calling CRM → Calling executives**. The account receives a single-use Django password-setup link by email; the generated random bootstrap password is never disclosed. Executive users are kept non-staff and non-superuser, and access is denied if an account has elevated Django admin flags. Public registration is not available. Staff password recovery is at `/staff/forgot-password/`; profile and password changes are at `/staff/profile/`. Login failures are throttled by account and IP using the existing database-backed admin throttle table. Logout is a CSRF-protected POST.
+
+Administrators can upload `.csv` or `.xlsx` lead files (5 MB maximum, 500 rows, 30 columns), map columns after preview, and download an `.xlsx` template. Lead IDs from the source file are retained separately from generated Cyber Shield lead IDs. Duplicate phone, email, and provided source IDs are skipped; invalid rows are reported. Leads may be assigned or reassigned individually or in bulk. Assignment events and call history are retained through reassignment.
+
+Executives see only currently assigned leads, call records, reminders, notifications, and commission totals tied to their own Employee record. The `tel:` link only opens the device dialer; calls count in the CRM after the employee returns and submits an outcome. Do-not-call records have no dial link and cannot be opened for call logging. Interested-client submissions create an `Enquiry` in the existing request workflow and remain pending until an administrator reviews them. Approval records the quotation and reuses or creates one Client and one Project for the enquiry; it does not mark a payment as received.
+
+Client payments are ineligible for commissions until an administrator verifies the Payment in Django Admin. The commission calculator uses active percentage/fixed rules (or the executive's configured percentage when no active rule exists), records percentage commissions per verified payment/partial payment, and applies a fixed rule once per project. Commission approvals and paid status are manual; no money is transferred. Calling reports and Excel exports are restricted to CRM administrators; exported spreadsheet text is escaped against formula injection.
+
+The additive CRM schema is in business migrations `0011`–`0016`. This introduces executive targets/rates, leads and assignment history, call logs, interested-client requests, notifications, commissions, and explicit payment verification metadata. Legacy payments default to unverified, so an administrator must review and verify eligible records before calculating commissions. Run the CRM tests against Django's isolated test database with:
+
+```powershell
+python manage.py test business.test_crm
+```
+
 ## Password recovery and email
 
 The admin recovery flow is email OTP only: `/admin/password_reset/` displays the configured recovery address in masked form, sends a six-digit code to that fixed address, verifies it on the website, then allows a new password. No account email input, password-reset link, SMS, or WhatsApp recovery route is provided. The configured username ordinarily selects the existing active staff superuser; the login email may differ from the recovery address. For legacy configuration where the username setting equals the recovery email but the stored login username differs, recovery resolves only a single unique email match; conflicting or duplicate accounts fail closed. A successful OTP verifies the configured recovery address for security notifications without changing the admin's username, login email, password, or permissions.

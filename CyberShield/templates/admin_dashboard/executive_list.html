@@ -1,0 +1,34 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">STAFF MANAGEMENT</p><h2>Calling Executives</h2></div><a class="button button-primary" href="{% url 'dashboard:calling-executive-add' %}">Add executive</a></div>
+    <p>Create employee accounts here. The account receives a password setup email and is never granted Django admin or superuser access.</p>
+    {% if employees %}
+    <div class="table-wrap"><table><thead><tr><th>Employee</th><th>Contact</th><th>Joined</th><th>Target / commission</th><th>Assigned leads</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for employee in employees %}<tr>
+        <td><strong>{{ employee.employee_id }}</strong><small>{{ employee.name }}</small></td>
+        <td>{{ employee.email }}<small>{{ employee.phone|default:"No phone" }}</small></td>
+        <td>{{ employee.joined_at|default:"—" }}</td>
+        <td>{{ employee.calling_target }} calls / month<small>{{ employee.commission_rate }}% default</small></td>
+        <td>{{ employee.lead_count }}</td>
+        <td>{{ employee.get_status_display }}</td>
+        <td><a href="{% url 'dashboard:calling-executive-edit' employee.pk %}">Edit</a></td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><h3>No calling executives yet</h3><p>Create an administrator-invited account to begin assigning leads.</p></div>{% endif %}
+</section>
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">LEAD WORKFLOW</p><h2>Assign or reassign leads</h2></div><a href="{% url 'dashboard:calling-leads-import' %}">Import leads</a></div>
+    {% if leads_to_assign %}
+    <form method="get" class="lead-admin-search"><label for="lead-search">Search all leads</label><input id="lead-search" name="lead_search" type="search" value="{{ lead_search }}" placeholder="Lead ID, client, business, phone or email"><button class="button" type="submit">Search</button></form>
+    <form method="post" action="{% url 'dashboard:calling-leads-assign' %}">{% csrf_token %}
+        <label for="id_executive">Assign or reassign selected leads to</label>{{ assignment_form.executive }}
+        <div class="table-wrap"><table><thead><tr><th>Select</th><th>Lead ID</th><th>Client</th><th>Phone</th><th>Business</th></tr></thead><tbody>
+        {% for lead in leads_to_assign %}<tr><td><input type="checkbox" name="lead_ids" value="{{ lead.pk }}" aria-label="Select {{ lead.client_name }}"></td><td>{{ lead.lead_id }}</td><td>{{ lead.client_name }}</td><td>{{ lead.phone }}</td><td>{{ lead.business_name|default:"—" }}{% if lead.assigned_employee %}<small>Assigned: {{ lead.assigned_employee.name }}</small>{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div><button class="button button-primary" type="submit">Assign selected leads</button>
+    </form>
+    {% if lead_page.has_other_pages %}<nav class="report-filters" aria-label="Lead pages">{% if lead_page.has_previous %}<a href="?lead_page={{ lead_page.previous_page_number }}&amp;lead_search={{ lead_search|urlencode }}">Previous</a>{% endif %}<span>Page {{ lead_page.number }} of {{ lead_page.paginator.num_pages }}</span>{% if lead_page.has_next %}<a href="?lead_page={{ lead_page.next_page_number }}&amp;lead_search={{ lead_search|urlencode }}">Next</a>{% endif %}</nav>{% endif %}
+    {% else %}<div class="empty-state"><p>No leads to assign. Import leads to begin.</p></div>{% endif %}
+</section>
+<section class="content-panel"><p class="eyebrow">TEAM ANNOUNCEMENT</p><h2>Notify active executives</h2><form method="post" action="{% url 'dashboard:calling-announcement' %}">{% csrf_token %}<label>Title<input name="title" maxlength="160" required></label><label>Message<textarea name="message" maxlength="1000" rows="3" required></textarea></label><button class="button button-primary" type="submit">Send announcement</button></form></section>
+{% endblock %}
