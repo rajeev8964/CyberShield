@@ -324,7 +324,7 @@ def _render_recovery(request, status=200, stage=None, form=None):
         status=status,
     )
     response["Cache-Control"] = "no-store"
-    response["Referrer-Policy"] = "no-referrer"
+    response["Referrer-Policy"] = "same-origin"
     return response
 
 
