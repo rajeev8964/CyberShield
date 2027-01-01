@@ -1,5 +1,6 @@
 from datetime import timedelta
 from smtplib import SMTPException
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -9,6 +10,7 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -27,6 +29,7 @@ from .models import (
     AdminActivity,
     Client,
     ClientFeedback,
+    Employee,
     EmployeeTask,
     Enquiry,
     Expense,
@@ -34,6 +37,7 @@ from .models import (
     Payment,
     Project,
     ProjectDocument,
+    SecurityReport,
 )
 
 
@@ -55,6 +59,14 @@ def _dashboard_context(request):
     today = timezone.localdate()
     thirty_days = today + timedelta(days=30)
     user = request.user
+    requested_year = request.GET.get("year", "").strip()
+    try:
+        selected_year = int(requested_year)
+    except (TypeError, ValueError):
+        selected_year = today.year
+    if selected_year < 2000 or selected_year > today.year:
+        selected_year = today.year
+
     can_view_clients = user.has_perm("business.view_client")
     can_view_enquiries = user.has_perm("business.view_enquiry")
     can_view_projects = user.has_perm("business.view_project")
@@ -68,20 +80,26 @@ def _dashboard_context(request):
     can_view_activity = user.has_perm("business.view_adminactivity")
 
     counts = {}
+    nav_counts = {}
     if can_view_clients:
         counts.update(
             clients=Client.objects.count(),
             active_clients=Client.objects.filter(status=Client.Status.ACTIVE).count(),
         )
     if can_view_enquiries:
+        new_requests = Enquiry.objects.filter(status=Enquiry.Status.NEW).count()
         counts.update(
-            new_requests=Enquiry.objects.filter(status=Enquiry.Status.NEW).count(),
+            new_requests=new_requests,
             new_enquiries=Enquiry.objects.filter(
                 status=Enquiry.Status.NEW,
                 request_type=Enquiry.RequestType.GENERAL,
             ).count(),
             enquiries=Enquiry.objects.count(),
         )
+        if new_requests:
+            nav_counts["requests"] = new_requests
+        if counts["new_enquiries"]:
+            nav_counts["enquiries"] = counts["new_enquiries"]
     if can_view_projects:
         counts.update(
             new_projects=Project.objects.filter(status=Project.Status.PENDING).count(),
@@ -112,17 +130,6 @@ def _dashboard_context(request):
                 start=0,
             ),
         )
-        monthly_revenue = (
-            Payment.objects.filter(received_at__year=today.year)
-            .values("received_at__month")
-            .annotate(total=Sum("amount"))
-            .order_by("received_at__month")
-        )
-        revenue_by_month = [0] * 12
-        for row in monthly_revenue:
-            revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
-    else:
-        revenue_by_month = []
     if can_view_expenses:
         counts["total_expenses"] = (
             Expense.objects.aggregate(total=Sum("amount"))["total"] or 0
@@ -135,10 +142,84 @@ def _dashboard_context(request):
         counts["pending_tasks"] = EmployeeTask.objects.exclude(
             status=EmployeeTask.Status.DONE
         ).count()
+        if counts["pending_tasks"]:
+            nav_counts["tasks"] = counts["pending_tasks"]
     if can_view_feedback:
         counts["pending_feedback"] = ClientFeedback.objects.filter(
             status=ClientFeedback.Status.PENDING
         ).count()
+        if counts["pending_feedback"]:
+            nav_counts["feedback"] = counts["pending_feedback"]
+
+    chart_data = {
+        "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    }
+    if can_view_finance:
+        revenue_by_month = [0] * 12
+        monthly_revenue = (
+            Payment.objects.filter(received_at__year=selected_year)
+            .values("received_at__month")
+            .annotate(total=Sum("amount"))
+            .order_by("received_at__month")
+        )
+        for row in monthly_revenue:
+            revenue_by_month[row["received_at__month"] - 1] = float(row["total"])
+        chart_data["revenue"] = revenue_by_month
+    if can_view_expenses:
+        expenses_by_month = [0] * 12
+        monthly_expenses = (
+            Expense.objects.filter(incurred_at__year=selected_year)
+            .values("incurred_at__month")
+            .annotate(total=Sum("amount"))
+            .order_by("incurred_at__month")
+        )
+        for row in monthly_expenses:
+            expenses_by_month[row["incurred_at__month"] - 1] = float(row["total"])
+        chart_data["expenses"] = expenses_by_month
+    if can_view_finance and can_view_expenses:
+        chart_data["net"] = [
+            revenue - expense
+            for revenue, expense in zip(
+                chart_data["revenue"], chart_data["expenses"]
+            )
+        ]
+    if can_view_clients:
+        client_growth = [0] * 12
+        monthly_clients = (
+            Client.objects.filter(created_at__year=selected_year)
+            .values("created_at__month")
+            .annotate(total=Count("pk"))
+            .order_by("created_at__month")
+        )
+        for row in monthly_clients:
+            client_growth[row["created_at__month"] - 1] = row["total"]
+        chart_data["clients"] = client_growth
+    if can_view_enquiries:
+        enquiry_months = [0] * 12
+        request_months = [0] * 12
+        monthly_enquiries = (
+            Enquiry.objects.filter(
+                created_at__year=selected_year,
+                request_type=Enquiry.RequestType.GENERAL,
+            )
+            .values("created_at__month")
+            .annotate(total=Count("pk"))
+            .order_by("created_at__month")
+        )
+        monthly_requests = (
+            Enquiry.objects.filter(created_at__year=selected_year)
+            .exclude(request_type=Enquiry.RequestType.GENERAL)
+            .values("created_at__month")
+            .annotate(total=Count("pk"))
+            .order_by("created_at__month")
+        )
+        for row in monthly_enquiries:
+            enquiry_months[row["created_at__month"] - 1] = row["total"]
+        for row in monthly_requests:
+            request_months[row["created_at__month"] - 1] = row["total"]
+        chart_data["enquiries"] = enquiry_months
+        chart_data["requests"] = request_months
 
     project_status_chart = []
     if can_view_projects:
@@ -155,16 +236,212 @@ def _dashboard_context(request):
             for row in status_counts
         ]
 
+    search_query = request.GET.get("q", "").strip()[:100]
+    search_results = []
+    if search_query:
+        if can_view_clients:
+            for client in Client.objects.filter(
+                Q(name__icontains=search_query)
+                | Q(company__icontains=search_query)
+                | Q(email__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Client",
+                    "title": client.company or client.name,
+                    "detail": client.email or client.get_status_display(),
+                    "url": (
+                        f"{reverse('dashboard:client-list')}?"
+                        f"{urlencode({'search': search_query})}"
+                    ),
+                })
+        if can_view_projects:
+            for project in Project.objects.select_related("client").filter(
+                Q(name__icontains=search_query)
+                | Q(project_code__icontains=search_query)
+                | Q(client__name__icontains=search_query)
+                | Q(client__company__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Project",
+                    "title": project.name,
+                    "detail": project.client,
+                    "url": reverse("dashboard:project-detail", args=(project.pk,)),
+                })
+        if can_view_enquiries:
+            for enquiry in Enquiry.objects.filter(
+                Q(reference__icontains=search_query)
+                | Q(full_name__icontains=search_query)
+                | Q(service__icontains=search_query)
+                | Q(subject__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Enquiry",
+                    "title": enquiry.reference,
+                    "detail": enquiry.full_name,
+                    "url": reverse("dashboard:enquiry-detail", args=(enquiry.pk,)),
+                })
+        if user.has_perm("business.view_invoice"):
+            for invoice in Invoice.objects.select_related("client").filter(
+                Q(number__icontains=search_query)
+                | Q(client__name__icontains=search_query)
+                | Q(client__company__icontains=search_query)
+                | Q(project__name__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Invoice",
+                    "title": invoice.number,
+                    "detail": invoice.client,
+                    "url": (
+                        f"{reverse('admin:business_invoice_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if user.has_perm("business.view_payment"):
+            for payment in Payment.objects.select_related(
+                "invoice", "invoice__client"
+            ).filter(
+                Q(invoice__number__icontains=search_query)
+                | Q(invoice__client__name__icontains=search_query)
+                | Q(reference__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Payment",
+                    "title": payment.invoice.number,
+                    "detail": payment.invoice.client,
+                    "url": (
+                        f"{reverse('admin:business_payment_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if user.has_perm("business.view_expense"):
+            for expense in Expense.objects.select_related("project").filter(
+                Q(description__icontains=search_query)
+                | Q(project__name__icontains=search_query)
+                | Q(notes__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Expense",
+                    "title": expense.description,
+                    "detail": expense.project or "Business expense",
+                    "url": (
+                        f"{reverse('admin:business_expense_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if can_view_tasks:
+            for task in EmployeeTask.objects.select_related("project").filter(
+                Q(title__icontains=search_query)
+                | Q(description__icontains=search_query)
+                | Q(project__name__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Task",
+                    "title": task.title,
+                    "detail": task.project or "Team task",
+                    "url": (
+                        f"{reverse('admin:business_employeetask_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if user.has_perm("business.view_employee"):
+            for employee in Employee.objects.filter(
+                Q(name__icontains=search_query)
+                | Q(email__icontains=search_query)
+                | Q(employee_id__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Team member",
+                    "title": employee.name,
+                    "detail": employee.department or employee.get_role_display(),
+                    "url": (
+                        f"{reverse('admin:business_employee_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if can_view_feedback:
+            for feedback in ClientFeedback.objects.filter(
+                Q(client_name__icontains=search_query)
+                | Q(company__icontains=search_query)
+                | Q(service__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Feedback",
+                    "title": feedback.client_name,
+                    "detail": feedback.service,
+                    "url": (
+                        f"{reverse('admin:business_clientfeedback_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if user.has_perm("business.view_securityreport"):
+            for report in SecurityReport.objects.select_related("client").filter(
+                Q(title__icontains=search_query)
+                | Q(client__name__icontains=search_query)
+                | Q(report_type__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Security report",
+                    "title": report.title,
+                    "detail": report.client,
+                    "url": (
+                        f"{reverse('admin:business_securityreport_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if user.has_perm("business.view_projectdocument"):
+            for document in ProjectDocument.objects.select_related(
+                "project"
+            ).filter(
+                Q(title__icontains=search_query)
+                | Q(project__name__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Project document",
+                    "title": document.title,
+                    "detail": document.project,
+                    "url": (
+                        f"{reverse('admin:business_projectdocument_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+        if can_view_activity:
+            for activity in AdminActivity.objects.filter(
+                Q(user__icontains=search_query)
+                | Q(action__icontains=search_query)
+                | Q(object_type__icontains=search_query)
+                | Q(object_id__icontains=search_query)
+            )[:5]:
+                search_results.append({
+                    "type": "Admin activity",
+                    "title": activity.action,
+                    "detail": activity.user,
+                    "url": (
+                        f"{reverse('admin:business_adminactivity_changelist')}?"
+                        f"{urlencode({'q': search_query})}"
+                    ),
+                })
+
     return {
         "section_title": "Dashboard",
+        "dashboard_home": True,
+        "notifications_available": True,
+        "today": today,
         "counts": counts,
+        "nav_counts": nav_counts,
+        "chart_data": chart_data,
+        "selected_year": selected_year,
+        "available_years": range(today.year, max(1999, today.year - 5), -1),
+        "search_query": search_query,
+        "search_results": search_results,
         "recent_enquiries": (
             Enquiry.objects.select_related("client")[:8]
             if can_view_enquiries
             else []
         ),
         "recent_projects": (
-            Project.objects.select_related("client")[:8] if can_view_projects else []
+            Project.objects.select_related("client").order_by("-created_at", "-pk")[:8]
+            if can_view_projects
+            else []
         ),
         "recent_feedback": (
             ClientFeedback.objects.select_related("reviewed_by")[:8]
@@ -196,7 +473,6 @@ def _dashboard_context(request):
             else []
         ),
         "recent_activity": AdminActivity.objects.all()[:8] if can_view_activity else [],
-        "revenue_chart": revenue_by_month,
         "project_status_chart": project_status_chart,
     }
 

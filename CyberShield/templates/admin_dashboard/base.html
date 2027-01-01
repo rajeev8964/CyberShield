@@ -4,161 +4,185 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ section_title }} · Cyber Shield Admin</title>
+    <meta name="theme-color" content="#0b1220">
+    <title>{{ section_title }} · Cyber Shield Control Center</title>
     <link rel="stylesheet" href="{% static 'admin_dashboard/dashboard.css' %}">
 </head>
 <body data-theme="dark">
 <div class="page-loader" aria-hidden="true"><span></span></div>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="icon-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="icon-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/></symbol>
+    <symbol id="icon-inbox" viewBox="0 0 24 24"><path d="M4 4h16l2 11v5H2v-5L4 4Z"/><path d="M2 15h6l2 3h4l2-3h6"/></symbol>
+    <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+    <symbol id="icon-wallet" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6a3 3 0 0 1-3-3V5.5A2.5 2.5 0 0 1 5.5 3"/><path d="M3 7h17M15 13h5"/><circle cx="15" cy="13" r=".5"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><path d="M21 12a9 9 0 1 1-2.64-6.36"/></symbol>
+    <symbol id="icon-message" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" transform="translate(-1 -1) scale(1.08)"/></symbol>
+    <symbol id="icon-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+</svg>
 <div class="dashboard-shell">
     <aside class="sidebar" id="admin-sidebar">
-        <div class="brand">
-            <img src="/logo.svg" alt="Cyber Shield">
-            <div>
-                <strong>Cyber Shield</strong>
-                <small>Administration</small>
-            </div>
-        </div>
+        <a class="brand" href="{% url 'admin:index' %}" aria-label="Cyber Shield Control Center home">
+            <img src="/logo.svg" alt="">
+            <span class="brand-copy"><strong>Cyber Shield</strong><small>FOUNDER CONTROL CENTER</small></span>
+        </a>
+        <div class="nav-caption">WORKSPACE</div>
         <nav aria-label="Admin navigation">
-            <a href="{% url 'admin:index' %}" class="{% if request.resolver_match.url_name == 'index' %}active{% endif %}">
-                <span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span>
+            <a class="nav-link {% if request.path == '/admin/' %}active{% endif %}" href="{% url 'admin:index' %}">
+                <svg class="nav-icon"><use href="#icon-grid"/></svg><span>Dashboard</span>
             </a>
             {% if perms.business.view_client %}
-            <details open>
-                <summary>Clients</summary>
-                <a href="{% url 'dashboard:client-list' %}">All Clients</a>
-                <a href="{% url 'dashboard:client-list-status' 'active' %}">Active Clients</a>
-                <a href="{% url 'dashboard:client-list-status' 'inactive' %}">Inactive Clients</a>
-                <a href="{% url 'dashboard:client-list-status' 'archived' %}">Archived Clients</a>
-            </details>
-            {% endif %}
-            {% if perms.business.view_enquiry %}
-            <details open>
-                <summary>Requests</summary>
-                <a href="{% url 'dashboard:request-list' %}">New Requests</a>
-                <a href="{% url 'dashboard:request-list-folder' 'accepted' %}">Accepted Requests</a>
-                <a href="{% url 'dashboard:request-list-folder' 'rejected' %}">Rejected Requests</a>
-            </details>
-            <details open>
-                <summary>Enquiries</summary>
-                <a href="{% url 'dashboard:enquiry-list' %}">All Enquiries</a>
-                <a href="{% url 'dashboard:enquiry-list-folder' 'new' %}">New Enquiries</a>
-                <a href="{% url 'dashboard:enquiry-list-folder' 'pending' %}">Pending Enquiries</a>
-                <a href="{% url 'dashboard:enquiry-list-folder' 'resolved' %}">Resolved Enquiries</a>
-            </details>
-            {% endif %}
-            {% if perms.business.view_clientfeedback %}
-            <details open>
-                <summary>Client Feedback</summary>
-                <a href="{% url 'dashboard:feedback-list' %}">All Feedback</a>
-                <a href="{% url 'dashboard:feedback-list-status' 'pending' %}">Pending</a>
-                <a href="{% url 'dashboard:feedback-list-status' 'approved' %}">Approved</a>
-                <a href="{% url 'dashboard:feedback-list-status' 'rejected' %}">Rejected</a>
+            <details class="nav-group" {% if 'client' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-users"/></svg><span>Clients</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:client-list' %}" class="{% if request.resolver_match.url_name == 'client-list' %}active{% endif %}">All clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'active' %}" class="{% if request.resolver_match.url_name == 'client-list-status' and request.resolver_match.kwargs.status_filter == 'active' %}active{% endif %}">Active clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'inactive' %}" class="{% if request.resolver_match.url_name == 'client-list-status' and request.resolver_match.kwargs.status_filter == 'inactive' %}active{% endif %}">Inactive clients</a>
+                <a href="{% url 'dashboard:client-list-status' 'archived' %}" class="{% if request.resolver_match.url_name == 'client-list-status' and request.resolver_match.kwargs.status_filter == 'archived' %}active{% endif %}">Archived clients</a>
             </details>
             {% endif %}
             {% if perms.business.view_project %}
-            <details open>
-                <summary>Projects</summary>
-                <a href="{% url 'dashboard:project-list' %}">All Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'pending' %}">Pending Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'active' %}">Active Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'in_progress' %}">In Progress Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'under_review' %}">Under Review Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'completed' %}">Completed Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'on_hold' %}">On Hold Projects</a>
-                <a href="{% url 'dashboard:project-list-status' 'cancelled' %}">Cancelled Projects</a>
+            <details class="nav-group" {% if 'project' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-briefcase"/></svg><span>Projects</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:project-list' %}" class="{% if request.resolver_match.url_name == 'project-list' %}active{% endif %}">All projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'active' %}" class="{% if request.resolver_match.url_name == 'project-list-status' and request.resolver_match.kwargs.status_filter == 'active' %}active{% endif %}">Active projects</a>
+                <a href="{% url 'dashboard:project-list-status' 'in_progress' %}" class="{% if request.resolver_match.url_name == 'project-list-status' and request.resolver_match.kwargs.status_filter == 'in_progress' %}active{% endif %}">In progress</a>
+                <a href="{% url 'dashboard:project-list-status' 'completed' %}" class="{% if request.resolver_match.url_name == 'project-list-status' and request.resolver_match.kwargs.status_filter == 'completed' %}active{% endif %}">Completed</a>
             </details>
             {% endif %}
-            {% if perms.business.view_employee or perms.business.view_employeetask or perms.business.view_securityreport or perms.business.view_projectdocument %}
-            <details>
-                <summary>Operations</summary>
-                {% if perms.business.view_employee %}
-                <a href="{% url 'admin:business_employee_changelist' %}">Team Management</a>
-                {% endif %}
-                {% if perms.business.view_employeetask %}
-                <a href="{% url 'admin:business_employeetask_changelist' %}">Task Management</a>
-                {% endif %}
-                {% if perms.business.view_securityreport %}
-                <a href="{% url 'admin:business_securityreport_changelist' %}">Security Assessments</a>
-                {% endif %}
-                {% if perms.business.view_projectdocument %}
-                <a href="{% url 'admin:business_projectdocument_changelist' %}">Documents and Reports</a>
-                {% endif %}
+            {% if perms.business.view_enquiry %}
+            <details class="nav-group" {% if 'request' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-inbox"/></svg><span>Requests</span>{% if nav_counts.requests %}<span class="nav-count">{{ nav_counts.requests }}</span>{% endif %}<svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:request-list' %}" class="{% if request.resolver_match.url_name == 'request-list' %}active{% endif %}">New requests{% if nav_counts.requests %}<span class="nav-count">{{ nav_counts.requests }}</span>{% endif %}</a>
+                <a href="{% url 'dashboard:request-list-folder' 'accepted' %}" class="{% if request.resolver_match.kwargs.folder == 'accepted' %}active{% endif %}">Accepted</a>
+                <a href="{% url 'dashboard:request-list-folder' 'rejected' %}" class="{% if request.resolver_match.kwargs.folder == 'rejected' %}active{% endif %}">Rejected</a>
+            </details>
+            <details class="nav-group" {% if 'enquiry' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-mail"/></svg><span>Enquiries</span>{% if nav_counts.enquiries %}<span class="nav-count">{{ nav_counts.enquiries }}</span>{% endif %}<svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:enquiry-list' %}" class="{% if request.resolver_match.url_name == 'enquiry-list' %}active{% endif %}">All enquiries</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'new' %}" class="{% if request.resolver_match.kwargs.folder == 'new' %}active{% endif %}">New enquiries</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'pending' %}" class="{% if request.resolver_match.kwargs.folder == 'pending' %}active{% endif %}">Pending</a>
+                <a href="{% url 'dashboard:enquiry-list-folder' 'resolved' %}" class="{% if request.resolver_match.kwargs.folder == 'resolved' %}active{% endif %}">Resolved</a>
             </details>
             {% endif %}
             {% if perms.business.view_invoice or perms.business.view_payment or perms.business.view_expense %}
-            <details>
-                <summary>Finance</summary>
-                {% if perms.business.view_invoice %}
-                <a href="{% url 'admin:business_invoice_changelist' %}">Invoices and Quotations</a>
-                {% endif %}
-                {% if perms.business.view_payment %}
-                <a href="{% url 'admin:business_payment_changelist' %}">Payments</a>
-                {% endif %}
-                {% if perms.business.view_expense %}
-                <a href="{% url 'admin:business_expense_changelist' %}">Expenses</a>
-                {% endif %}
+            <details class="nav-group">
+                <summary><svg class="nav-icon"><use href="#icon-wallet"/></svg><span>Finance</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                {% if perms.business.view_invoice %}<a href="{% url 'admin:business_invoice_changelist' %}" class="{% if request.resolver_match.url_name == 'business_invoice_changelist' %}active{% endif %}">Invoices &amp; quotes</a>{% endif %}
+                {% if perms.business.view_payment %}<a href="{% url 'admin:business_payment_changelist' %}" class="{% if request.resolver_match.url_name == 'business_payment_changelist' %}active{% endif %}">Payments</a>{% endif %}
+                {% if perms.business.view_expense %}<a href="{% url 'admin:business_expense_changelist' %}" class="{% if request.resolver_match.url_name == 'business_expense_changelist' %}active{% endif %}">Expenses</a>{% endif %}
             </details>
             {% endif %}
-            {% if perms.business.view_serviceentry or perms.business.view_pricingentry or perms.business.view_portfolioentry or perms.business.view_companyprofile %}
-            <details>
-                <summary>Services and Content</summary>
-                {% if perms.business.view_serviceentry %}
-                <a href="{% url 'admin:business_serviceentry_changelist' %}">Service Management</a>
-                {% endif %}
-                {% if perms.business.view_pricingentry %}
-                <a href="{% url 'admin:business_pricingentry_changelist' %}">Pricing</a>
-                {% endif %}
-                {% if perms.business.view_portfolioentry %}
-                <a href="{% url 'admin:business_portfolioentry_changelist' %}">Portfolio</a>
-                {% endif %}
-                {% if perms.business.view_companyprofile %}
-                <a href="{% url 'admin:business_companyprofile_changelist' %}">Website Content</a>
-                {% endif %}
+            {% if perms.business.view_employeetask %}
+            <a class="nav-link {% if request.resolver_match.url_name == 'business_employeetask_changelist' %}active{% endif %}" href="{% url 'admin:business_employeetask_changelist' %}">
+                <svg class="nav-icon"><use href="#icon-check"/></svg><span>Tasks</span>{% if nav_counts.tasks %}<span class="nav-count">{{ nav_counts.tasks }}</span>{% endif %}
+            </a>
+            {% endif %}
+            {% if perms.business.view_clientfeedback %}
+            <details class="nav-group" {% if 'feedback' in request.resolver_match.url_name %}open{% endif %}>
+                <summary><svg class="nav-icon"><use href="#icon-message"/></svg><span>Feedback</span>{% if nav_counts.feedback %}<span class="nav-count">{{ nav_counts.feedback }}</span>{% endif %}<svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                <a href="{% url 'dashboard:feedback-list' %}" class="{% if request.resolver_match.url_name == 'feedback-list' %}active{% endif %}">All feedback</a>
+                <a href="{% url 'dashboard:feedback-list-status' 'pending' %}" class="{% if request.resolver_match.kwargs.status_filter == 'pending' %}active{% endif %}">Pending{% if nav_counts.feedback %}<span class="nav-count">{{ nav_counts.feedback }}</span>{% endif %}</a>
+                <a href="{% url 'dashboard:feedback-list-status' 'approved' %}" class="{% if request.resolver_match.kwargs.status_filter == 'approved' %}active{% endif %}">Approved</a>
             </details>
             {% endif %}
-            {% if perms.business.view_adminactivity %}
-            <a href="{% url 'admin:business_adminactivity_changelist' %}">
-                <span>Activity Logs</span>
+            {% if perms.business.view_employee %}
+            <a class="nav-link {% if request.resolver_match.url_name == 'business_employee_changelist' %}active{% endif %}" href="{% url 'admin:business_employee_changelist' %}">
+                <svg class="nav-icon"><use href="#icon-users"/></svg><span>Team</span>
             </a>
             {% endif %}
             {% if perms.business.view_client and perms.business.view_enquiry and perms.business.view_project %}
-            <a href="{% url 'dashboard:settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
-                <span>Settings</span>
+            <a class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}" href="{% url 'dashboard:settings' %}">
+                <svg class="nav-icon"><use href="#icon-settings"/></svg><span>Account settings</span>
             </a>
             {% endif %}
             {% if request.user.is_superuser %}
-            <a href="{% url 'dashboard:security-policy' %}" class="{% if request.resolver_match.url_name == 'security-policy' %}active{% endif %}">
-                <span>Security Policy</span>
+            <a class="nav-link {% if request.resolver_match.url_name == 'security-policy' %}active{% endif %}" href="{% url 'dashboard:security-policy' %}">
+                <svg class="nav-icon"><use href="#icon-shield"/></svg><span>Security policy</span>
             </a>
             {% endif %}
+            {% if perms.business.view_securityreport or perms.business.view_projectdocument %}
+            <details class="nav-group">
+                <summary><svg class="nav-icon"><use href="#icon-shield"/></svg><span>Security operations</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                {% if perms.business.view_securityreport %}<a href="{% url 'admin:business_securityreport_changelist' %}">Security assessments</a>{% endif %}
+                {% if perms.business.view_projectdocument %}<a href="{% url 'admin:business_projectdocument_changelist' %}">Documents &amp; reports</a>{% endif %}
+            </details>
+            {% endif %}
+            {% if perms.business.view_serviceentry or perms.business.view_pricingentry or perms.business.view_portfolioentry or perms.business.view_companyprofile %}
+            <details class="nav-group">
+                <summary><svg class="nav-icon"><use href="#icon-briefcase"/></svg><span>Website content</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                {% if perms.business.view_serviceentry %}<a href="{% url 'admin:business_serviceentry_changelist' %}">Services</a>{% endif %}
+                {% if perms.business.view_pricingentry %}<a href="{% url 'admin:business_pricingentry_changelist' %}">Pricing</a>{% endif %}
+                {% if perms.business.view_portfolioentry %}<a href="{% url 'admin:business_portfolioentry_changelist' %}">Portfolio</a>{% endif %}
+                {% if perms.business.view_companyprofile %}<a href="{% url 'admin:business_companyprofile_changelist' %}">Company profile</a>{% endif %}
+            </details>
+            {% endif %}
+            {% if request.user.is_superuser %}
+            <details class="nav-group">
+                <summary><svg class="nav-icon"><use href="#icon-settings"/></svg><span>Administration</span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                {% if perms.auth.view_user %}<a href="{% url 'admin:auth_user_changelist' %}">User accounts</a>{% endif %}
+                {% if perms.auth.view_group %}<a href="{% url 'admin:auth_group_changelist' %}">Permission groups</a>{% endif %}
+            </details>
+            {% endif %}
         </nav>
-        <form method="post" action="{% url 'admin:logout' %}" class="logout-form">
-            {% csrf_token %}
-            <button type="submit">Logout</button>
-        </form>
+        {% if perms.business.view_adminactivity %}
+        <a class="nav-link nav-activity" href="{% url 'admin:business_adminactivity_changelist' %}">
+            <svg class="nav-icon"><use href="#icon-activity"/></svg><span>Activity logs</span>
+        </a>
+        {% endif %}
+        <div class="sidebar-footer">
+            <div class="sidebar-identity"><span class="avatar">{{ request.user.get_username|first|upper }}</span><span class="identity-copy"><strong>{{ request.user.get_full_name|default:request.user.username }}</strong><small>Administrator</small></span></div>
+            <form method="post" action="{% url 'admin:logout' %}" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" aria-label="Secure logout"><span aria-hidden="true">↗</span> Sign out</button>
+            </form>
+        </div>
     </aside>
     <div class="dashboard-main">
         <header class="topbar">
-            <button class="sidebar-toggle" type="button" aria-controls="admin-sidebar" aria-expanded="true" aria-label="Collapse sidebar">☰</button>
-            <div>
-                <p>Cyber Shield Control Center · Business administration · Site administration</p>
+            <button class="sidebar-toggle" type="button" aria-controls="admin-sidebar" aria-expanded="true" aria-label="Open navigation">☰</button>
+            <div class="topbar-heading">
+                <p>FOUNDER CONTROL CENTER <span aria-hidden="true">/</span> {{ section_title|upper }}</p>
                 <h1>{{ section_title }}</h1>
             </div>
-            <button class="theme-toggle" type="button" aria-label="Switch color theme">Light mode</button>
-            <div class="admin-user">
-                <span>{{ request.user.get_full_name|default:request.user.username }}</span>
-                <small>Administrator</small>
+            <form class="global-search" role="search" method="get" action="{% url 'admin:index' %}">
+                <svg aria-hidden="true"><use href="#icon-search"/></svg>
+                <label class="sr-only" for="admin-global-search">Search authorized clients, projects and enquiries</label>
+                <input id="admin-global-search" type="search" name="q" value="{{ search_query }}" placeholder="Search clients, projects, enquiries…" autocomplete="off">
+                <kbd>/</kbd>
+            </form>
+            <div class="topbar-actions">
+                {% if notifications_available %}
+                <details class="header-menu notification-menu">
+                    <summary class="icon-button" aria-label="Notifications">
+                        <span class="notification-bell" aria-hidden="true">♢</span>
+                        {% if nav_counts.requests or nav_counts.enquiries or nav_counts.feedback or nav_counts.tasks %}<span class="notification-dot"></span>{% endif %}
+                    </summary>
+                    <div class="menu-popover notification-popover">
+                        <strong>Notifications</strong>
+                        {% if nav_counts.requests %}<a href="{% url 'dashboard:request-list' %}"><span class="notification-mark"></span>{{ nav_counts.requests }} new request{{ nav_counts.requests|pluralize }}</a>{% endif %}
+                        {% if nav_counts.enquiries %}<a href="{% url 'dashboard:enquiry-list-folder' 'new' %}"><span class="notification-mark"></span>{{ nav_counts.enquiries }} new enquir{{ nav_counts.enquiries|pluralize:"y,ies" }}</a>{% endif %}
+                        {% if nav_counts.feedback %}<a href="{% url 'dashboard:feedback-list-status' 'pending' %}"><span class="notification-mark"></span>{{ nav_counts.feedback }} pending feedback entr{{ nav_counts.feedback|pluralize:"y,ies" }}</a>{% endif %}
+                        {% if nav_counts.tasks %}<a href="{% url 'admin:business_employeetask_changelist' %}"><span class="notification-mark"></span>{{ nav_counts.tasks }} task{{ nav_counts.tasks|pluralize }} still open</a>{% endif %}
+                        {% if not nav_counts.requests and not nav_counts.enquiries and not nav_counts.feedback and not nav_counts.tasks %}<p class="notification-empty">You’re all caught up. No pending notifications.</p>{% endif %}
+                    </div>
+                </details>
+                {% endif %}
+                <button class="theme-toggle icon-button" type="button" aria-label="Switch color theme" title="Switch color theme"><span aria-hidden="true">◐</span><span class="theme-label">Light mode</span></button>
+                <details class="header-menu profile-menu">
+                    <summary class="profile-trigger" aria-label="Open administrator menu"><span class="avatar">{{ request.user.get_username|first|upper }}</span><span class="profile-copy"><strong>{{ request.user.get_full_name|default:request.user.username }}</strong><small>Administrator</small></span><svg class="nav-chevron"><use href="#icon-chevron"/></svg></summary>
+                    <div class="menu-popover profile-popover">
+                        <a href="{% url 'admin_password_change' %}">Change password</a>
+                        {% if perms.business.view_client and perms.business.view_enquiry and perms.business.view_project %}<a href="{% url 'dashboard:settings' %}">Account settings</a>{% endif %}
+                        {% if request.user.is_superuser %}<a href="{% url 'dashboard:security-policy' %}">Security policy</a>{% endif %}
+                        <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">Sign out securely</button></form>
+                    </div>
+                </details>
             </div>
-            {% if request.user.is_superuser %}
-                <div class="admin-system-links">
-                    {% if perms.auth.view_user %}
-                        <a href="{% url 'admin:auth_user_changelist' %}">Users</a>
-                    {% endif %}
-                    {% if perms.auth.view_group %}
-                        <a href="{% url 'admin:auth_group_changelist' %}">Groups</a>
-                    {% endif %}
-                </div>
-            {% endif %}
         </header>
         <main>
             {% if messages %}
@@ -172,6 +196,7 @@
         </main>
     </div>
 </div>
+{% if dashboard_home %}<script src="{% static 'admin_dashboard/vendor/chart.umd.js' %}" defer></script>{% endif %}
 <script src="{% static 'admin_dashboard/dashboard.js' %}" defer></script>
 </body>
 </html>

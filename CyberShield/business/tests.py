@@ -286,7 +286,7 @@ class RemovedDashboardRouteTests(TestCase):
         self.client.force_login(account)
         response = self.client.get(reverse("admin:index"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Site administration")
+        self.assertContains(response, "FOUNDER CONTROL CENTER")
         self.assertNotContains(response, "Business overview")
 
 
@@ -451,31 +451,134 @@ class AdminDashboardTests(TestCase):
         self.assertEqual(response.context["counts"]["pending_payments"], 600)
         self.assertEqual(response.context["counts"]["total_expenses"], 100)
         self.assertEqual(response.context["counts"]["net_recorded_profit"], 300)
-        self.assertContains(response, "Net Recorded Profit")
+        self.assertContains(response, "Net recorded profit")
 
     def test_superuser_with_no_business_records_sees_complete_dashboard_navigation(self):
         response = self.client.get(reverse("admin:index"))
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["nav_counts"], {})
+        self.assertNotContains(response, "notification-dot")
         for label in (
-            "Total Clients",
-            "New Projects",
-            "Active Projects",
-            "Completed Projects",
-            "Pending Requests",
-            "New Enquiries",
-            "Total Revenue Received",
-            "Pending Payments",
-            "Total Expenses",
-            "Net Recorded Profit",
-            "Team Management",
-            "Task Management",
-            "Security Assessments",
-            "Activity Logs",
-            "Users",
-            "Groups",
+            "Total clients",
+            "Active projects",
+            "New enquiries",
+            "Revenue &amp; expenses",
+            "Project status",
+            "Pending projects",
+            "Completed projects",
+            "Team",
+            "Tasks",
+            "Security assessments",
+            "Activity logs",
+            "User accounts",
+            "Permission groups",
         ):
             self.assertContains(response, label)
         self.assertNotContains(response, "Dashboard access is limited")
+
+    def test_pending_navigation_counts_are_available_on_dashboard_pages(self):
+        self.create_enquiry()
+
+        response = self.client.get(reverse("dashboard:client-list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["nav_counts"]["requests"], 1)
+        self.assertEqual(response.context["nav_counts"]["enquiries"], 1)
+        self.assertContains(response, "notification-dot")
+
+    def test_dashboard_analytics_are_year_filtered_and_database_backed(self):
+        today = timezone.localdate()
+        client = Client.objects.create(name="Current Year Client")
+        invoice = Invoice.objects.create(
+            number="DASHBOARD-ANALYTICS",
+            client=client,
+            total_amount="500.00",
+        )
+        Payment.objects.create(
+            invoice=invoice,
+            amount="325.00",
+            received_at=today,
+        )
+        Expense.objects.create(
+            description="Current year hosting",
+            amount="50.00",
+            incurred_at=today,
+        )
+        self.create_enquiry(request_type=Enquiry.RequestType.GENERAL)
+        self.create_enquiry(request_type=Enquiry.RequestType.SUPPORT)
+
+        old_client = Client.objects.create(name="Previous Year Client")
+        Client.objects.filter(pk=old_client.pk).update(
+            created_at=timezone.make_aware(
+                timezone.datetime(today.year - 1, 6, 1)
+            )
+        )
+
+        response = self.client.get(
+            reverse("admin:index"),
+            {"year": today.year},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_year"], today.year)
+        chart_data = response.context["chart_data"]
+        month = today.month - 1
+        self.assertEqual(chart_data["revenue"][month], 325.0)
+        self.assertEqual(chart_data["expenses"][month], 50.0)
+        self.assertEqual(chart_data["net"][month], 275.0)
+        self.assertEqual(chart_data["clients"][month], 1)
+        self.assertEqual(chart_data["enquiries"][month], 1)
+        self.assertEqual(chart_data["requests"][month], 1)
+
+    def test_global_search_returns_authorized_business_records(self):
+        term = "GlobalLookup-2027"
+        client = Client.objects.create(name=term)
+        Project.objects.create(client=client, name=term)
+        Invoice.objects.create(
+            number=term,
+            client=client,
+            total_amount="250.00",
+        )
+        self.create_enquiry(subject=term)
+
+        response = self.client.get(reverse("admin:index"), {"q": term})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {result["type"] for result in response.context["search_results"]},
+            {"Client", "Project", "Enquiry", "Invoice"},
+        )
+
+    def test_dashboard_does_not_expose_finance_without_view_permissions(self):
+        client = Client.objects.create(name="Hidden Finance Client")
+        Invoice.objects.create(
+            number="PRIVATE-FINANCE-RECORD",
+            client=client,
+            total_amount="1200.00",
+        )
+        user = get_user_model().objects.create_user(
+            username="dashboard-no-finance",
+            password="Secure-test-No-Finance-514!",
+            is_staff=True,
+        )
+        permissions = Permission.objects.filter(
+            content_type__app_label="business",
+            codename__in=("view_client", "view_enquiry", "view_project"),
+        )
+        user.user_permissions.add(*permissions)
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("admin:index"),
+            {"q": "PRIVATE-FINANCE-RECORD"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("revenue", response.context["chart_data"])
+        self.assertNotIn("total_revenue", response.context["counts"])
+        self.assertEqual(response.context["search_results"], [])
+        self.assertNotContains(response, "Pending payments")
+        self.assertNotContains(response, "Record payment")
 
     def test_feedback_approval_requires_verification_and_consent(self):
         feedback = ClientFeedback.objects.create(

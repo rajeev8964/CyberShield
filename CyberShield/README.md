@@ -84,6 +84,7 @@ Back up the matching `%LOCALAPPDATA%\CyberShield\private\` directory as well. To
 
 The dashboard derives counts and revenue from stored rows; an empty database shows zero/no-data states rather than fabricated statistics.
 
+- The Founder Control Center adds permission-scoped search, pending-record notifications, existing-route quick actions, and responsive yearly analytics for revenue, expenses, profit, projects, clients, enquiries, and requests. Dark/light theme preference is stored in the browser. Chart.js 4.4.9 is served locally with its MIT license; dashboard charts do not depend on a CDN.
 - Clients, projects, tasks, employees, assignments, and archival.
 - Enquiries, generated references, status, assignment, search/filter, and CSV export.
 - Consultations (pending until an administrator confirms), callbacks, and support tickets/replies.
