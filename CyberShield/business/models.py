@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from django.utils.deconstruct import deconstructible
 
@@ -133,10 +133,23 @@ class Client(models.Model):
         ordering = ["name", "company"]
 
     def save(self, *args, **kwargs):
-        super().save(*args, **kwargs)
-        if not self.client_id:
-            self.client_id = f"CS-C-{self.pk:05d}"
-            type(self).objects.filter(pk=self.pk).update(client_id=self.client_id)
+        if self.client_id:
+            super().save(*args, **kwargs)
+            return
+
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            base_id = f"CS-C-{self.pk:05d}"
+            client_id = base_id
+            suffix = 1
+            clients = type(self).objects.using(self._state.db).exclude(pk=self.pk)
+            while clients.filter(client_id=client_id).exists():
+                client_id = f"{base_id}-{suffix}"
+                suffix += 1
+            self.client_id = client_id
+            type(self).objects.using(self._state.db).filter(pk=self.pk).update(
+                client_id=client_id
+            )
 
     def __str__(self):
         return self.company or self.name
@@ -399,9 +412,6 @@ class Project(models.Model):
         ordering = ["deadline", "name"]
 
     def save(self, *args, **kwargs):
-        if not self.project_code:
-            next_number = (type(self).objects.count() + 1)
-            self.project_code = f"CS-{timezone.now():%Y}-{next_number:03d}"
         previous_status = None
         update_fields = kwargs.get("update_fields")
         if self.pk:
@@ -410,7 +420,26 @@ class Project(models.Model):
                 .values_list("status", flat=True)
                 .first()
             )
-        super().save(*args, **kwargs)
+
+        if self.project_code:
+            super().save(*args, **kwargs)
+        else:
+            with transaction.atomic():
+                super().save(*args, **kwargs)
+                base_code = f"CS-{self.created_at:%Y}-{self.pk:03d}"
+                project_code = base_code
+                suffix = 1
+                projects = type(self).objects.using(self._state.db).exclude(
+                    pk=self.pk
+                )
+                while projects.filter(project_code=project_code).exists():
+                    project_code = f"{base_code}-{suffix}"
+                    suffix += 1
+                self.project_code = project_code
+                type(self).objects.using(self._state.db).filter(pk=self.pk).update(
+                    project_code=project_code
+                )
+
         if (
             previous_status
             and previous_status != self.status

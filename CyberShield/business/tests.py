@@ -736,8 +736,96 @@ class AdminDashboardTests(TestCase):
             if document.file:
                 document.file.delete(save=False)
 
+    def test_project_add_loads_with_no_clients_and_rejects_invalid_input(self):
+        response = self.client.get(reverse("dashboard:project-add"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Save Project")
+        self.assertFalse(response.context["form"].fields["client"].queryset.exists())
+
+        invalid = self.client.post(
+            reverse("dashboard:project-add"),
+            {
+                "client": "",
+                "name": "",
+                "service_category": Project.ServiceCategory.CYBER_SECURITY,
+                "status": Project.Status.PENDING,
+                "progress": "0",
+                "start_date": "",
+                "deadline": "",
+            },
+        )
+
+        self.assertEqual(invalid.status_code, 200)
+        self.assertTrue(invalid.context["form"].errors)
+        self.assertFalse(Project.objects.exists())
+
+    def test_client_identifier_generation_avoids_existing_code_collisions(self):
+        Client.objects.create(
+            client_id="CS-C-00002",
+            name="Existing client with reserved identifier",
+        )
+
+        generated_client = Client.objects.create(name="Generated identifier client")
+
+        self.assertNotEqual(generated_client.client_id, "CS-C-00002")
+        self.assertTrue(generated_client.client_id.startswith("CS-C-00002-"))
+
+    def test_project_add_requires_login_and_existing_add_permission(self):
+        add_url = reverse("dashboard:project-add")
+        self.client.logout()
+
+        unauthenticated = self.client.get(add_url)
+        self.assertEqual(unauthenticated.status_code, 302)
+        self.assertIn("/admin/login/", unauthenticated["Location"])
+
+        staff_user = get_user_model().objects.create_user(
+            username="project-add-no-permission",
+            password="Secure-test-Project-Add-782!",
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
+        forbidden = self.client.get(add_url)
+
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertContains(forbidden, "This area is restricted.", status_code=403)
+        self.assertFalse(Project.objects.exists())
+
+    def test_project_add_avoids_existing_generated_code_collisions(self):
+        client = Client.objects.create(name="Existing Project Client")
+        colliding_code = f"CS-{timezone.localdate():%Y}-002"
+        Project.objects.create(
+            client=client,
+            name="Existing project with reserved code",
+            project_code=colliding_code,
+        )
+        second_client = Client.objects.create(name="New Project Client")
+
+        response = self.client.post(
+            reverse("dashboard:project-add"),
+            {
+                "project_code": "",
+                "client": second_client.pk,
+                "name": "Generated code collision",
+                "service_category": Project.ServiceCategory.CYBER_SECURITY,
+                "status": Project.Status.PENDING,
+                "progress": "0",
+                "start_date": "",
+                "deadline": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        project = Project.objects.get(name="Generated code collision")
+        self.assertNotEqual(project.project_code, colliding_code)
+        self.assertTrue(project.project_code.startswith(colliding_code + "-"))
+        self.assertEqual(Project.objects.count(), 2)
+
     def test_admin_can_create_edit_and_upload_project_records(self):
         client = Client.objects.create(name="Managed Client")
+        add_form = self.client.get(reverse("dashboard:project-add"))
+        self.assertEqual(add_form.status_code, 200)
+
         create = self.client.post(
             reverse("dashboard:project-add"),
             {
@@ -753,6 +841,8 @@ class AdminDashboardTests(TestCase):
         )
         self.assertEqual(create.status_code, 302)
         project = Project.objects.get(name="Managed Project")
+        dashboard = self.client.get(reverse("admin:index"))
+        self.assertContains(dashboard, "Managed Project")
 
         edit = self.client.post(
             reverse("dashboard:project-detail", args=(project.pk,)),

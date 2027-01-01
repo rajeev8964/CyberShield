@@ -3,8 +3,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
+from django.views.defaults import server_error
 
 from cybershield_site import urls
 
@@ -77,6 +78,24 @@ class CrawlerIndexingHeadersTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("X-Robots-Tag", response)
+
+
+class BrandedErrorPageTests(SimpleTestCase):
+    @override_settings(DEBUG=False)
+    def test_not_found_and_server_error_use_branded_pages(self):
+        not_found = self.client.get("/missing-a-real-page/")
+        self.assertEqual(not_found.status_code, 404)
+        self.assertContains(not_found, "Cyber Shield", status_code=404)
+        self.assertContains(not_found, "We couldn't find that page.", status_code=404)
+
+        error = server_error(RequestFactory().get("/"))
+        self.assertEqual(error.status_code, 500)
+        self.assertContains(error, "Cyber Shield", status_code=500)
+        self.assertContains(
+            error,
+            "We couldn't complete that request.",
+            status_code=500,
+        )
 
 
 class PublicAssetTests(SimpleTestCase):

@@ -479,9 +479,7 @@ def _dashboard_context(request):
 
 def _forbidden_if_missing(request, permission):
     if not request.user.has_perm(permission):
-        from django.http import HttpResponseForbidden
-
-        return HttpResponseForbidden("You do not have permission to perform this action.")
+        return render(request, "403.html", status=403)
     return None
 
 
