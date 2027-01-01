@@ -76,6 +76,8 @@ class Employee(models.Model):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"
         ON_LEAVE = "on_leave", "On leave"
+        SUSPENDED = "suspended", "Suspended"
+        ARCHIVED = "archived", "Archived"
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -85,9 +87,16 @@ class Employee(models.Model):
         related_name="employee_record",
     )
     employee_id = models.CharField(max_length=30, unique=True, null=True, blank=True)
-    name = models.CharField(max_length=160)
-    email = models.EmailField(unique=True)
+    name = models.CharField(max_length=160, blank=True)
+    email = models.EmailField(unique=True, null=True, blank=True)
     phone = models.CharField(max_length=32, blank=True)
+    alternate_phone = models.CharField(max_length=32, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    address = models.TextField(blank=True)
+    city = models.CharField(max_length=120, blank=True)
+    state = models.CharField(max_length=120, blank=True)
+    postal_code = models.CharField(max_length=12, blank=True)
+    emergency_contact = models.CharField(max_length=32, blank=True)
     department = models.CharField(max_length=100, blank=True)
     designation = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices)
@@ -107,6 +116,14 @@ class Employee(models.Model):
     )
     confidential_notes = models.TextField(blank=True)
     joined_at = models.DateField(null=True, blank=True)
+    profile_completed = models.BooleanField(default=False)
+    must_change_password = models.BooleanField(default=False)
+    password_reset_required = models.BooleanField(default=False)
+    temporary_password_expires_at = models.DateTimeField(null=True, blank=True)
+    last_password_change_at = models.DateTimeField(null=True, blank=True)
+    last_password_reset_at = models.DateTimeField(null=True, blank=True)
+    first_password_changed_at = models.DateTimeField(null=True, blank=True)
+    password_change_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -758,6 +775,45 @@ class AdminActivity(models.Model):
         return f"{self.created_at:%Y-%m-%d %H:%M} · {self.user} · {self.action}"
 
 
+class PasswordSecurityEvent(models.Model):
+    class Kind(models.TextChoices):
+        TEMPORARY_CREDENTIAL_CREATED = "temporary_created", "Temporary credential created"
+        PASSWORD_CHANGED = "password_changed", "Password changed"
+        PASSWORD_RESET = "password_reset", "Password reset"
+        FORCED_CHANGE = "forced_change", "Password change required"
+        FIRST_LOGIN = "first_login", "First login"
+        ACCOUNT_SUSPENDED = "account_suspended", "Account suspended"
+        ACCOUNT_REACTIVATED = "account_reactivated", "Account reactivated"
+        ACCOUNT_ARCHIVED = "account_archived", "Account archived"
+
+    class ChangedBy(models.TextChoices):
+        EMPLOYEE = "employee", "Employee"
+        ADMINISTRATOR = "administrator", "Administrator"
+        SYSTEM = "system", "System"
+
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, related_name="password_security_events"
+    )
+    kind = models.CharField(max_length=32, choices=Kind.choices)
+    changed_by = models.CharField(max_length=16, choices=ChangedBy.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="calling_password_events",
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "created_at"])]
+
+    def __str__(self):
+        return f"{self.employee.employee_id} · {self.get_kind_display()}"
+
+
 class PublicSubmissionThrottle(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     submissions = models.PositiveSmallIntegerField(default=0)
@@ -772,11 +828,16 @@ class PublicSubmissionThrottle(models.Model):
 class Lead(models.Model):
     class Status(models.TextChoices):
         NEW = "new", "New"
+        NOT_CALLED = "not_called", "Not called"
         CONTACTED = "contacted", "Contacted"
         INTERESTED = "interested", "Interested"
         NOT_INTERESTED = "not_interested", "Not interested"
         FOLLOW_UP = "follow_up", "Follow-up required"
+        NO_ANSWER = "no_answer", "No answer"
+        BUSY = "busy", "Busy"
+        CALL_BACK_LATER = "call_back_later", "Call back later"
         NOT_REACHABLE = "not_reachable", "Not reachable"
+        INVALID_NUMBER = "invalid_number", "Invalid number"
         WRONG_NUMBER = "wrong_number", "Wrong number"
         PROPOSAL = "proposal", "Proposal requested"
         CONVERTED = "converted", "Converted"
@@ -786,6 +847,7 @@ class Lead(models.Model):
     source_lead_id = models.CharField(max_length=40, blank=True)
     client_name = models.CharField(max_length=160)
     business_name = models.CharField(max_length=160, blank=True)
+    contact_person = models.CharField(max_length=160, blank=True)
     phone = models.CharField(
         max_length=32,
         validators=[
@@ -794,9 +856,11 @@ class Lead(models.Model):
     )
     email = models.EmailField(blank=True)
     location = models.CharField(max_length=180, blank=True)
+    address = models.TextField(blank=True)
     category = models.CharField(max_length=120, blank=True)
     website_url = models.URLField(max_length=500, blank=True)
     notes = models.TextField(blank=True)
+    outreach_authorized = models.BooleanField(default=False)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
     next_follow_up = models.DateTimeField(null=True, blank=True)
     assigned_employee = models.ForeignKey(
@@ -841,6 +905,27 @@ class Lead(models.Model):
         return f"{self.lead_id or 'New lead'} · {self.client_name}"
 
 
+class LeadImport(models.Model):
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="calling_lead_imports",
+    )
+    filename = models.CharField(max_length=255)
+    created_count = models.PositiveIntegerField(default=0)
+    duplicate_count = models.PositiveIntegerField(default=0)
+    invalid_count = models.PositiveIntegerField(default=0)
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-imported_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.filename} · {self.imported_at:%Y-%m-%d %H:%M}"
+
+
 class LeadAssignment(models.Model):
     lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="assignment_history")
     employee = models.ForeignKey(
@@ -867,7 +952,9 @@ class LeadCall(models.Model):
         Employee, on_delete=models.PROTECT, related_name="lead_calls"
     )
     outcome = models.CharField(max_length=20, choices=Lead.Status.choices)
+    client_response = models.TextField(blank=True, max_length=2000)
     notes = models.TextField(blank=True)
+    follow_up_reason = models.CharField(max_length=240, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     next_follow_up = models.DateTimeField(null=True, blank=True)
     called_at = models.DateTimeField(default=timezone.now)
@@ -879,9 +966,12 @@ class LeadCall(models.Model):
     def clean(self):
         if self.duration_seconds is not None and self.duration_seconds > 86400:
             raise ValidationError({"duration_seconds": "Duration must be less than 24 hours."})
-        if self.outcome == Lead.Status.FOLLOW_UP and not self.next_follow_up:
+        scheduled_outcomes = (Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+        if self.outcome in scheduled_outcomes and not self.next_follow_up:
             raise ValidationError({"next_follow_up": "A follow-up outcome needs a scheduled date."})
-        if self.outcome != Lead.Status.FOLLOW_UP and self.next_follow_up:
+        if self.outcome in scheduled_outcomes and not self.follow_up_reason.strip():
+            raise ValidationError({"follow_up_reason": "A follow-up reason is required."})
+        if self.outcome not in scheduled_outcomes and self.next_follow_up:
             raise ValidationError({"next_follow_up": "Only follow-up outcomes can be scheduled."})
         if self.next_follow_up and self.next_follow_up <= timezone.now():
             raise ValidationError({"next_follow_up": "Follow-up time must be in the future."})
@@ -903,6 +993,7 @@ class InterestedClientRequest(models.Model):
         REDESIGN = "redesign", "Redesign"
         ECOMMERCE = "ecommerce", "E-commerce"
         APPLICATION = "application", "Application"
+        PORTFOLIO = "portfolio", "Portfolio"
         OTHER = "other", "Other"
 
     lead = models.ForeignKey(
@@ -928,6 +1019,7 @@ class InterestedClientRequest(models.Model):
     contact_number = models.CharField(max_length=32)
     email = models.EmailField(blank=True)
     location = models.CharField(max_length=180, blank=True)
+    business_category = models.CharField(max_length=120, blank=True)
     service = models.CharField(max_length=120)
     existing_website = models.URLField(max_length=500, blank=True)
     website_type = models.CharField(
@@ -943,6 +1035,7 @@ class InterestedClientRequest(models.Model):
     )
     required_features = models.TextField(blank=True)
     preferred_completion_date = models.DateField(null=True, blank=True)
+    delivery_timeline = models.CharField(max_length=120, blank=True)
     project_requirements = models.TextField()
     additional_notes = models.TextField(blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
@@ -978,6 +1071,20 @@ class CommissionRule(models.Model):
         validators=[MinValueValidator(Decimal("0.00"))],
     )
     is_active = models.BooleanField(default=True)
+    employee = models.ForeignKey(
+        Employee,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="commission_rules",
+    )
+    project = models.ForeignKey(
+        Project,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="commission_rules",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
     )
@@ -996,7 +1103,9 @@ class CommissionRule(models.Model):
 class ExecutiveCommission(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
+        UNDER_REVIEW = "under_review", "Under review"
         APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
         PAID = "paid", "Paid"
 
     executive = models.ForeignKey(
@@ -1042,6 +1151,35 @@ class ExecutiveNotification(models.Model):
 
     def __str__(self):
         return f"{self.employee.name} · {self.title}"
+
+
+class CallingAdminNotification(models.Model):
+    class Kind(models.TextChoices):
+        FIRST_LOGIN = "first_login", "Employee first login"
+        PROFILE_COMPLETED = "profile_completed", "Employee profile completed"
+        PASSWORD_CHANGED = "password_changed", "Employee password changed"
+        INTERESTED_REQUEST = "interested_request", "Interested client request"
+        ACCOUNT_SECURITY = "account_security", "Employee account security"
+
+    employee = models.ForeignKey(
+        Employee,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="admin_notifications",
+    )
+    kind = models.CharField(max_length=32, choices=Kind.choices)
+    title = models.CharField(max_length=160)
+    message = models.CharField(max_length=500)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["read_at", "created_at"])]
+
+    def __str__(self):
+        return self.title
 
 
 class ServiceEntry(models.Model):

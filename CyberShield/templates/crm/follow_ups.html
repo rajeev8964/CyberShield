@@ -1,0 +1,16 @@
+{% extends "crm/base.html" %}
+{% block title %}Follow-ups{% endblock %}
+{% block heading %}My follow-ups{% endblock %}
+{% block content %}
+<div class="crm-two-col">
+    <section class="panel"><p class="eyebrow">ACTION REQUIRED</p><h2>Overdue follow-ups</h2>
+        {% for lead in overdue %}<a class="reminder-row" href="{% url 'crm:lead-call' lead.pk %}"><strong>{{ lead.client_name }}</strong><small>{{ lead.next_follow_up|date:"Y-m-d H:i T" }} · {{ lead.phone }}</small></a>{% empty %}<div class="empty-state compact"><p>No overdue follow-ups.</p></div>{% endfor %}
+    </section>
+    <section class="panel"><p class="eyebrow">SCHEDULED</p><h2>Upcoming</h2>
+        {% for lead in upcoming %}<a class="reminder-row" href="{% url 'crm:lead-call' lead.pk %}"><strong>{{ lead.client_name }}</strong><small>{{ lead.next_follow_up|date:"Y-m-d H:i T" }} · {{ lead.phone }}</small></a>{% empty %}<div class="empty-state compact"><p>No upcoming follow-ups.</p></div>{% endfor %}
+    </section>
+</div>
+<section class="panel"><p class="eyebrow">HISTORY</p><h2>Follow-up attempts</h2>
+    {% for call in completed %}<div class="notification-row"><div><strong>{{ call.lead.client_name }}</strong><p>{{ call.get_outcome_display }} · {{ call.called_at|date:"Y-m-d H:i T" }}</p><small>{{ call.notes|default:"No notes" }}</small></div></div>{% empty %}<div class="empty-state compact"><p>No follow-up history yet.</p></div>{% endfor %}
+</section>
+{% endblock %}

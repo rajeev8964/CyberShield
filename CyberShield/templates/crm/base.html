@@ -17,8 +17,16 @@
         </a>
         {% if request.user.is_authenticated %}
         <nav aria-label="Staff navigation">
-            <a href="{% url 'crm:dashboard' %}">Overview &amp; leads</a>
+            <a href="{% url 'crm:dashboard' %}">Overview</a>
+            <a href="{% url 'crm:leads' %}">My leads</a>
+            <a href="{% url 'crm:call-history' %}">Call history</a>
+            <a href="{% url 'crm:follow-ups' %}">Follow-ups</a>
+            <a href="{% url 'crm:clients' %}">My clients</a>
+            <a href="{% url 'crm:commission' %}">My commission</a>
+            <a href="{% url 'crm:notifications' %}">Notifications{% if request.crm_unread_count %}<span class="notification-count">{{ request.crm_unread_count }}</span>{% endif %}</a>
             <a href="{% url 'crm:profile' %}">My profile</a>
+            <a href="{% url 'crm:settings' %}">Settings</a>
+            <a href="{% url 'crm:change-password' %}">Change password</a>
         </nav>
         <div class="crm-sidebar-bottom">
             <div class="crm-user"><b>{{ employee.name|default:request.user.get_full_name }}</b><small>{{ employee.employee_id }}</small></div>

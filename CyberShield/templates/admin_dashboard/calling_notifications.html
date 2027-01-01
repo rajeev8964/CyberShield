@@ -1,0 +1,13 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <p class="eyebrow">STAFF PORTAL</p>
+    <h2>Calling CRM notifications{% if unread_count %} · {{ unread_count }} unread{% endif %}</h2>
+    {% for notification in notifications %}
+    <article class="notification-row{% if not notification.read_at %} unread{% endif %}">
+        <div><strong>{{ notification.title }}</strong><p>{{ notification.message }}</p><small>{{ notification.get_kind_display }} · {{ notification.created_at|date:"Y-m-d H:i T" }}{% if notification.employee %} · {{ notification.employee.employee_id }}{% endif %}</small></div>
+        {% if not notification.read_at %}<form method="post" action="{% url 'dashboard:calling-notification-read' notification.pk %}">{% csrf_token %}<button class="button" type="submit">Mark read</button></form>{% endif %}
+    </article>
+    {% empty %}<div class="empty-state"><p>No staff notifications yet.</p></div>{% endfor %}
+</section>
+{% endblock %}

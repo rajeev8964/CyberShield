@@ -1,0 +1,13 @@
+{% extends "crm/base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block heading %}My notifications{% endblock %}
+{% block content %}
+<section class="panel"><p class="eyebrow">IN-APP UPDATES</p>
+    {% for notification in notifications %}
+    <div class="notification-row{% if not notification.read_at %} unread{% endif %}">
+        <div><strong>{{ notification.title }}</strong><p>{{ notification.message }}</p><small>{{ notification.created_at|date:"Y-m-d H:i T" }}{% if notification.read_at %} · Read{% else %} · Unread{% endif %}</small></div>
+        {% if not notification.read_at %}<form method="post" action="{% url 'crm:notification-read' notification.pk %}">{% csrf_token %}<button class="small-button" type="submit">Mark as read</button></form>{% endif %}
+    </div>
+    {% empty %}<div class="empty-state"><h2>No notifications</h2><p>Lead assignments, approvals, follow-ups, and account updates will appear here.</p></div>{% endfor %}
+</section>
+{% endblock %}

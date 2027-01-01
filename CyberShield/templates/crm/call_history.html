@@ -1,0 +1,14 @@
+{% extends "crm/base.html" %}
+{% block title %}Call history{% endblock %}
+{% block heading %}My call history{% endblock %}
+{% block content %}
+<section class="panel">
+    <p class="eyebrow">RECORDED CALL OUTCOMES</p>
+    {% if calls %}
+    <div class="table-wrap"><table><thead><tr><th>Date / time</th><th>Lead</th><th>Outcome</th><th>Duration</th><th>Follow-up</th><th>Notes</th></tr></thead><tbody>
+    {% for call in calls %}<tr><td>{{ call.called_at|date:"Y-m-d H:i T" }}</td><td>{{ call.lead.client_name }}<small>{{ call.lead.lead_id }}</small></td><td>{{ call.get_outcome_display }}</td><td>{% if call.duration_seconds %}{{ call.duration_seconds }} sec{% else %}—{% endif %}</td><td>{{ call.next_follow_up|default:"—" }}</td><td>{{ call.notes|default:"—" }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><h2>No calls recorded</h2><p>Call outcomes appear here after you submit them in the portal.</p></div>{% endif %}
+    {% if calls.has_other_pages %}<nav class="crm-pagination"><span>Page {{ calls.number }} of {{ calls.paginator.num_pages }}</span>{% if calls.has_previous %}<a href="?page={{ calls.previous_page_number }}">Previous</a>{% endif %}{% if calls.has_next %}<a href="?page={{ calls.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

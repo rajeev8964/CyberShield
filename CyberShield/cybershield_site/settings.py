@@ -14,6 +14,8 @@ NEW_YEAR_POPUP_ENABLED = os.environ.get(
     "NEW_YEAR_POPUP_ENABLED", "true"
 ).strip().lower() == "true"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+persistent_data_dir = os.environ.get("CYBERSHIELD_PERSISTENT_DATA_DIR", "").strip()
+private_file_root = os.environ.get("CYBERSHIELD_PRIVATE_FILE_ROOT", "").strip()
 data_dir = Path(
     os.environ.get(
         "CYBERSHIELD_DATA_DIR",
@@ -23,8 +25,15 @@ data_dir = Path(
 # Render's ephemeral data directory may not exist on a fresh instance.
 # Create it before SQLite or private file storage attempts to use it.
 data_dir.mkdir(parents=True, exist_ok=True)
-PRIVATE_FILE_ROOT = data_dir / "private"
+PRIVATE_FILE_ROOT = (
+    Path(private_file_root)
+    if private_file_root
+    else Path(persistent_data_dir) / "private"
+    if persistent_data_dir
+    else data_dir / "private"
+)
 PRIVATE_FILE_ROOT.mkdir(parents=True, exist_ok=True)
+PROFILE_PHOTO_STORAGE_CONFIGURED = bool(DEBUG or persistent_data_dir or private_file_root)
 
 if not SECRET_KEY and DEBUG:
     secret_file = data_dir / "django-secret.key"

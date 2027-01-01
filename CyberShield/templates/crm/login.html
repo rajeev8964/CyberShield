@@ -11,19 +11,29 @@
 <body class="login-page" data-theme="dark">
 <main class="login-card">
     <a class="crm-brand login-brand" href="/"><img src="/logo.svg" alt=""><span><strong>CYBER SHIELD</strong><small>CALLING EXECUTIVE PORTAL</small></span></a>
-    <div class="login-intro"><span class="eyebrow">SECURE STAFF ACCESS</span><h1>Welcome back</h1><p>Sign in with the employee ID or email provided by your administrator.</p></div>
+    <div class="login-intro"><span class="eyebrow">SECURE STAFF ACCESS</span><h1>Welcome back</h1><p>Sign in using the Employee ID provided by your administrator.</p></div>
     {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
     <form method="post" action="{% url 'crm:login' %}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
-        <label for="username">Employee ID or email</label>
-        <input id="username" name="username" autocomplete="username" required autofocus maxlength="254">
+        <label for="username">Employee ID</label>
+        <input id="username" name="username" autocomplete="username" required autofocus maxlength="30">
         <label for="password">Password</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="password-toggle" type="button" aria-controls="password" aria-pressed="false">Show password</button>
         <button class="primary-button wide" type="submit">Sign in securely <span aria-hidden="true">→</span></button>
     </form>
     <a class="subtle-link" href="{% url 'crm:forgot-password' %}">Forgot your password?</a>
     <p class="login-foot">Accounts are created by Cyber Shield administrators. Public registration is disabled.</p>
 </main>
+<script>
+document.querySelector(".password-toggle").addEventListener("click", event => {
+    const input = document.querySelector("#password");
+    const showing = input.type === "password";
+    input.type = showing ? "text" : "password";
+    event.currentTarget.textContent = showing ? "Hide password" : "Show password";
+    event.currentTarget.setAttribute("aria-pressed", String(showing));
+});
+</script>
 </body>
 </html>

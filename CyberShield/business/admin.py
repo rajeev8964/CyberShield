@@ -28,10 +28,12 @@ from .models import (
     FAQEntry,
     InternshipApplication,
     Invoice,
+    LeadImport,
     LegalPage,
     MeetingRequest,
     Payment,
     PortfolioEntry,
+    PasswordSecurityEvent,
     PricingEntry,
     Project,
     ProjectDocument,
@@ -509,6 +511,24 @@ class ExpenseAdmin(AuditedModelAdmin):
 
 @admin.register(Employee)
 class EmployeeAdmin(AuditedModelAdmin):
+    class EmployeeAdminForm(forms.ModelForm):
+        class Meta:
+            model = Employee
+            fields = "__all__"
+
+        def clean_user(self):
+            user = self.cleaned_data.get("user")
+            if (
+                user
+                and self.cleaned_data.get("role") == Employee.Role.CALLING_EXECUTIVE
+                and (user.is_staff or user.is_superuser)
+            ):
+                raise forms.ValidationError(
+                    "A privileged Django account cannot be linked to a calling executive."
+                )
+            return user
+
+    form = EmployeeAdminForm
     list_display = (
         "employee_id",
         "name",
@@ -524,6 +544,94 @@ class EmployeeAdmin(AuditedModelAdmin):
     search_fields = ("employee_id", "name", "email", "phone", "department", "designation")
     autocomplete_fields = ("user",)
     readonly_fields = ("created_at", "updated_at")
+
+    def save_model(self, request, obj, form, change):
+        previous_status = (
+            type(obj)._default_manager.filter(pk=obj.pk)
+            .values_list("status", flat=True)
+            .first()
+            if change
+            else None
+        )
+        super().save_model(request, obj, form, change)
+        if obj.user_id and obj.role == Employee.Role.CALLING_EXECUTIVE:
+            obj.user.is_active = obj.status == Employee.Status.ACTIVE
+            obj.user.save(update_fields=["is_active"])
+        if (
+            obj.role == Employee.Role.CALLING_EXECUTIVE
+            and previous_status is not None
+            and previous_status != obj.status
+        ):
+            kind = (
+                PasswordSecurityEvent.Kind.ACCOUNT_SUSPENDED
+                if obj.status in (Employee.Status.SUSPENDED, Employee.Status.ARCHIVED)
+                else PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+            )
+            PasswordSecurityEvent.objects.create(
+                employee=obj,
+                kind=kind,
+                changed_by=PasswordSecurityEvent.ChangedBy.ADMINISTRATOR,
+                actor=request.user,
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PasswordSecurityEvent)
+class PasswordSecurityEventAdmin(admin.ModelAdmin):
+    list_display = ("employee", "kind", "changed_by", "actor", "created_at")
+    list_filter = ("kind", "changed_by", "created_at")
+    search_fields = ("employee__employee_id", "employee__name", "actor__username")
+    readonly_fields = (
+        "employee",
+        "kind",
+        "changed_by",
+        "actor",
+        "ip_address",
+        "created_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(LeadImport)
+class LeadImportAdmin(admin.ModelAdmin):
+    list_display = (
+        "filename",
+        "uploaded_by",
+        "imported_at",
+        "created_count",
+        "duplicate_count",
+        "invalid_count",
+    )
+    list_filter = ("imported_at",)
+    search_fields = ("filename", "uploaded_by__username")
+    readonly_fields = (
+        "uploaded_by",
+        "filename",
+        "created_count",
+        "duplicate_count",
+        "invalid_count",
+        "imported_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(SecurityReport)

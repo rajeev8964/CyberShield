@@ -13,6 +13,7 @@ from django.utils import timezone
 from openpyxl import Workbook
 
 from .models import (
+    CallingAdminNotification,
     Client,
     CommissionRule,
     Employee,
@@ -25,6 +26,7 @@ from .models import (
     LeadAssignment,
     LeadCall,
     Payment,
+    PasswordSecurityEvent,
     Project,
 )
 
@@ -51,6 +53,7 @@ class CallingExecutiveCRMTests(TestCase):
             status=Employee.Status.ACTIVE,
             calling_target=10,
             commission_rate=Decimal("10.00"),
+            profile_completed=True,
         )
         self.admin = User.objects.create_superuser(
             username="founder",
@@ -63,6 +66,7 @@ class CallingExecutiveCRMTests(TestCase):
             phone="+91 (987) 654-3210",
             email="asha@example.test",
             assigned_employee=self.employee,
+            outreach_authorized=True,
         )
 
     def create_second_executive_and_lead(self):
@@ -78,15 +82,17 @@ class CallingExecutiveCRMTests(TestCase):
             name="Other Executive",
             email=user.email,
             role=Employee.Role.CALLING_EXECUTIVE,
+            profile_completed=True,
         )
         lead = Lead.objects.create(
             client_name="Private Customer",
             phone="9876543211",
             assigned_employee=employee,
+            outreach_authorized=True,
         )
         return user, employee, lead
 
-    def test_staff_login_accepts_employee_id_and_email_without_admin_access(self):
+    def test_staff_login_accepts_only_employee_id_without_admin_access(self):
         response = self.client.post(
             reverse("crm:login"),
             {"username": "CE-001", "password": "Secure-test-Password-851!"},
@@ -101,33 +107,150 @@ class CallingExecutiveCRMTests(TestCase):
             reverse("crm:login"),
             {"username": "exec@example.test", "password": "Secure-test-Password-851!"},
         )
-        self.assertRedirects(response, reverse("crm:dashboard"))
+        self.assertContains(
+            response,
+            "The employee ID or password is not correct",
+            status_code=200,
+        )
 
-    def test_founder_creates_non_admin_executive_and_sends_password_setup_invitation(self):
+    def test_founder_creates_non_admin_executive_and_displays_temporary_password_once(self):
         self.client.force_login(self.admin)
+        create_url = reverse("dashboard:calling-executive-add")
+        form_response = self.client.get(create_url)
         response = self.client.post(
-            reverse("dashboard:calling-executive-add"),
+            create_url,
             {
-                "employee_id": "CE-003",
-                "name": "Invited Executive",
-                "email": "invited@example.test",
-                "phone": "+91 9876543212",
-                "joined_at": "",
-                "calling_target": "30",
-                "commission_rate": "7.50",
+                "creation_token": form_response.context["creation_token"],
                 "status": Employee.Status.ACTIVE,
             },
         )
-        self.assertRedirects(response, reverse("dashboard:calling-executives"))
-        user = get_user_model().objects.get(username="CE-003")
-        employee = Employee.objects.get(employee_id="CE-003")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store, private")
+        employee = response.context["employee"]
+        temporary_password = response.context["temporary_password"]
+        user = get_user_model().objects.get(username=employee.employee_id)
         self.assertEqual(employee.user, user)
-        self.assertTrue(user.has_usable_password())
-        self.assertFalse(user.check_password("CE-003"))
+        self.assertTrue(user.check_password(temporary_password))
+        self.assertTrue(employee.must_change_password)
+        self.assertFalse(employee.profile_completed)
+        self.assertEqual(employee.name, "")
+        self.assertIsNone(employee.email)
         self.assertFalse(user.is_staff)
         self.assertFalse(user.is_superuser)
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("/staff/reset/", mail.outbox[0].body)
+        self.assertFalse(mail.outbox)
+        replay = self.client.post(
+            create_url,
+            {
+                "creation_token": form_response.context["creation_token"],
+                "status": Employee.Status.ACTIVE,
+            },
+        )
+        self.assertContains(replay, "form has expired")
+        self.assertEqual(
+            Employee.objects.filter(role=Employee.Role.CALLING_EXECUTIVE).count(),
+            2,
+        )
+
+    def test_temporary_credential_requires_change_and_first_login_records_security_events(self):
+        self.client.force_login(self.admin)
+        create_url = reverse("dashboard:calling-executive-add")
+        token = self.client.get(create_url).context["creation_token"]
+        create_response = self.client.post(
+            create_url,
+            {"creation_token": token, "status": Employee.Status.ACTIVE},
+        )
+        employee = create_response.context["employee"]
+        user = employee.user
+        temporary_password = create_response.context["temporary_password"]
+        login_response = self.client.post(
+            reverse("crm:login"),
+            {"username": employee.employee_id, "password": temporary_password},
+        )
+        self.assertRedirects(login_response, reverse("crm:change-password"))
+        self.assertRedirects(
+            self.client.get(reverse("crm:dashboard")),
+            reverse("crm:change-password"),
+        )
+        changed = self.client.post(
+            reverse("crm:change-password"),
+            {
+                "old_password": temporary_password,
+                "new_password1": "Permanent-Executive-Password-951!",
+                "new_password2": "Permanent-Executive-Password-951!",
+            },
+        )
+        self.assertRedirects(changed, reverse("crm:profile"))
+        employee.refresh_from_db()
+        self.assertFalse(employee.must_change_password)
+        self.assertEqual(employee.password_change_count, 1)
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(
+                employee=employee,
+                kind=PasswordSecurityEvent.Kind.FIRST_LOGIN,
+            ).exists()
+        )
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(
+                employee=employee,
+                kind=PasswordSecurityEvent.Kind.PASSWORD_CHANGED,
+            ).exists()
+        )
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                employee=employee,
+                kind=CallingAdminNotification.Kind.FIRST_LOGIN,
+            ).exists()
+        )
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("Permanent-Executive-Password-951!"))
+        completed = self.client.post(
+            reverse("crm:profile"),
+            {
+                "name": "New Executive",
+                "email": "new-exec@example.test",
+                "phone": "+91 9876543299",
+                "alternate_phone": "",
+                "date_of_birth": "1998-06-21",
+                "address": "20 Example Road",
+                "city": "Gwalior",
+                "state": "Madhya Pradesh",
+                "postal_code": "474002",
+                "emergency_contact": "",
+                "profile_picture": SimpleUploadedFile(
+                    "new-profile.png",
+                    b"\x89PNG\r\n\x1a\n" + b"\x00" * 24,
+                    content_type="image/png",
+                ),
+            },
+        )
+        self.assertRedirects(completed, reverse("crm:dashboard"))
+        employee.refresh_from_db()
+        self.assertTrue(employee.profile_completed)
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                employee=employee,
+                kind=CallingAdminNotification.Kind.PROFILE_COMPLETED,
+            ).exists()
+        )
+        employee.profile_picture.delete(save=False)
+
+    def test_staff_portal_routes_are_available_and_use_employee_scoped_data(self):
+        self.client.force_login(self.executive_user)
+        routes = (
+            "crm:dashboard",
+            "crm:leads",
+            "crm:call-history",
+            "crm:follow-ups",
+            "crm:clients",
+            "crm:commission",
+            "crm:notifications",
+            "crm:profile",
+            "crm:change-password",
+        )
+        for route in routes:
+            with self.subTest(route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+        self.assertEqual(self.client.get(reverse("crm:settings")).status_code, 302)
 
     def test_password_recovery_is_generic_and_token_link_sets_a_new_password(self):
         unknown = self.client.post(
@@ -210,6 +333,7 @@ class CallingExecutiveCRMTests(TestCase):
             endpoint,
             {
                 "outcome": Lead.Status.FOLLOW_UP,
+                "follow_up_reason": "After review",
                 "next_follow_up": first_followup.strftime("%Y-%m-%dT%H:%M"),
             },
         )
@@ -218,6 +342,7 @@ class CallingExecutiveCRMTests(TestCase):
             endpoint,
             {
                 "outcome": Lead.Status.FOLLOW_UP,
+                "follow_up_reason": "Second attempt",
                 "next_follow_up": second_followup.strftime("%Y-%m-%dT%H:%M"),
             },
         )
@@ -245,6 +370,72 @@ class CallingExecutiveCRMTests(TestCase):
             403,
         )
 
+    def test_lead_without_authorized_outreach_cannot_be_called(self):
+        lead = Lead.objects.create(
+            client_name="Unapproved Prospect",
+            phone="+91 9000000012",
+            assigned_employee=self.employee,
+            outreach_authorized=False,
+        )
+        self.client.force_login(self.executive_user)
+        response = self.client.get(reverse("crm:lead-call", args=(lead.pk,)))
+        self.assertEqual(response.status_code, 403)
+        dashboard = self.client.get(reverse("crm:dashboard"))
+        self.assertNotContains(dashboard, "tel:+919000000012")
+
+    def test_admin_can_suspend_employee_and_revoke_portal_access(self):
+        self.client.force_login(self.admin)
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee = listing.context["employees"][0]
+        response = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {
+                "action_token": employee.action_token,
+                "action": "suspend",
+            },
+        )
+        self.assertRedirects(response, reverse("dashboard:calling-executives"))
+        self.employee.refresh_from_db()
+        self.executive_user.refresh_from_db()
+        self.assertEqual(self.employee.status, Employee.Status.SUSPENDED)
+        self.assertFalse(self.executive_user.is_active)
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(
+                employee=self.employee,
+                kind=PasswordSecurityEvent.Kind.ACCOUNT_SUSPENDED,
+            ).exists()
+        )
+        self.client.force_login(self.executive_user)
+        response = self.client.get(reverse("crm:dashboard"))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(urlsplit(response.url).path, reverse("crm:login"))
+
+    def test_admin_password_reset_shows_a_fresh_one_time_temporary_credential(self):
+        self.client.force_login(self.admin)
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee = listing.context["employees"][0]
+        response = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {
+                "action_token": employee.action_token,
+                "action": "reset_password",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store, private")
+        temporary_password = response.context["temporary_password"]
+        self.executive_user.refresh_from_db()
+        self.employee.refresh_from_db()
+        self.assertTrue(self.executive_user.check_password(temporary_password))
+        self.assertTrue(self.employee.must_change_password)
+        self.assertIsNotNone(self.employee.temporary_password_expires_at)
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(
+                employee=self.employee,
+                kind=PasswordSecurityEvent.Kind.PASSWORD_RESET,
+            ).exists()
+        )
+
     def test_follow_up_is_scheduled_and_notification_is_saved(self):
         future = timezone.localtime() + timedelta(days=1)
         self.client.force_login(self.executive_user)
@@ -253,6 +444,7 @@ class CallingExecutiveCRMTests(TestCase):
             {
                 "outcome": Lead.Status.FOLLOW_UP,
                 "notes": "Call after review",
+                "follow_up_reason": "After review",
                 "next_follow_up": future.strftime("%Y-%m-%dT%H:%M"),
             },
         )
@@ -439,7 +631,11 @@ class CallingExecutiveCRMTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.post(
             reverse("dashboard:calling-leads-assign"),
-            {"executive": second_employee.pk, "lead_ids": [self.lead.pk]},
+            {
+                "executive": second_employee.pk,
+                "confirm_outreach_authorized": "on",
+                "lead_ids": [self.lead.pk],
+            },
         )
         self.assertRedirects(response, reverse("dashboard:calling-executives"))
         self.assertEqual(Lead.objects.get(pk=self.lead.pk).assigned_employee, second_employee)
@@ -473,6 +669,8 @@ class CallingExecutiveCRMTests(TestCase):
                 "map_client_name": "Prospect",
                 "map_phone": "Phone",
                 "map_email": "Email",
+                "filename": "prospects.csv",
+                "confirm_outreach_authorized": "on",
             },
         )
         self.assertEqual(response.context["summary"], {"created": 1, "duplicates": 1, "invalid": 1})
@@ -526,6 +724,37 @@ class CallingExecutiveCRMTests(TestCase):
         value = workbook.active["E2"].value
         self.assertTrue(value.startswith("'="))
 
+    def test_admin_custom_employee_report_filters_real_calls_and_exports(self):
+        LeadCall.objects.create(
+            lead=self.lead,
+            employee=self.employee,
+            outcome=Lead.Status.CONTACTED,
+            notes="Custom range report call",
+        )
+        self.client.force_login(self.admin)
+        today = timezone.localdate().isoformat()
+        response = self.client.get(
+            reverse("dashboard:calling-reports"),
+            {
+                "period": "custom",
+                "start_date": today,
+                "end_date": today,
+                "employee": self.employee.employee_id,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["attempted"], 1)
+        export = self.client.get(
+            reverse("dashboard:calling-reports-export"),
+            {
+                "period": "custom",
+                "start_date": today,
+                "end_date": today,
+                "employee": self.employee.employee_id,
+            },
+        )
+        self.assertEqual(export.status_code, 200)
+
     def test_regular_executive_cannot_open_founder_crm_management(self):
         self.client.force_login(self.executive_user)
         response = self.client.get(reverse("dashboard:calling-executives"))
@@ -534,37 +763,72 @@ class CallingExecutiveCRMTests(TestCase):
     def test_profile_and_password_change_keep_executive_access_scoped(self):
         self.client.force_login(self.executive_user)
         self.assertEqual(self.client.get(reverse("crm:profile")).status_code, 200)
-        invalid = self.client.post(
-            reverse("crm:profile"),
-            {
-                "action": "password",
-                "old_password": "wrong-password",
-                "new_password1": "Brand-new-Unique-Password-915!",
-                "new_password2": "Brand-new-Unique-Password-915!",
-            },
-        )
-        self.assertEqual(invalid.status_code, 200)
         response = self.client.post(
             reverse("crm:profile"),
             {
-                "action": "profile",
                 "name": "Casey Updated",
                 "email": self.employee.email,
                 "phone": "+91 9876543210",
+                "alternate_phone": "",
+                "date_of_birth": "1995-04-15",
+                "address": "10 Example Street",
+                "city": "Gwalior",
+                "state": "Madhya Pradesh",
+                "postal_code": "474001",
+                "emergency_contact": "",
+                "profile_picture": SimpleUploadedFile(
+                    "profile.png",
+                    b"\x89PNG\r\n\x1a\n" + b"\x00" * 24,
+                    content_type="image/png",
+                ),
             },
         )
-        self.assertRedirects(response, reverse("crm:profile"))
+        self.assertRedirects(response, reverse("crm:dashboard"))
         self.employee.refresh_from_db()
         self.assertEqual(self.employee.name, "Casey Updated")
+        self.assertTrue(self.employee.profile_completed)
+        self.assertTrue(self.employee.profile_picture)
         response = self.client.post(
-            reverse("crm:profile"),
+            reverse("crm:change-password"),
             {
-                "action": "password",
                 "old_password": "Secure-test-Password-851!",
                 "new_password1": "Brand-new-Unique-Password-915!",
                 "new_password2": "Brand-new-Unique-Password-915!",
             },
         )
-        self.assertRedirects(response, reverse("crm:profile"))
+        self.assertRedirects(response, reverse("crm:dashboard"))
         self.executive_user.refresh_from_db()
         self.assertTrue(self.executive_user.check_password("Brand-new-Unique-Password-915!"))
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.password_change_count, 1)
+        self.assertIsNotNone(self.employee.last_password_change_at)
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(
+                employee=self.employee,
+                kind=PasswordSecurityEvent.Kind.PASSWORD_CHANGED,
+            ).exists()
+        )
+        self.employee.profile_picture.delete(save=False)
+
+    def test_founder_can_create_project_from_project_add_route_without_server_error(self):
+        client = Client.objects.create(
+            name="Project Route Client",
+            email="project-route@example.test",
+        )
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("dashboard:project-add"),
+            {
+                "client": client.pk,
+                "name": "Project Creation Regression",
+                "service_category": Project.ServiceCategory.WEBSITE_DEVELOPMENT,
+                "status": Project.Status.PLANNED,
+                "progress": "0",
+            },
+        )
+        project = Project.objects.get(name="Project Creation Regression")
+        self.assertRedirects(
+            response,
+            reverse("dashboard:project-detail", args=(project.pk,)),
+        )
+        self.assertTrue(project.project_code)

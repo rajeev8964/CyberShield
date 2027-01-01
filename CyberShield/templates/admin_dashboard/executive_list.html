@@ -1,28 +1,32 @@
 {% extends "admin_dashboard/base.html" %}
 {% block content %}
 <section class="content-panel">
-    <div class="section-heading"><div><p class="eyebrow">STAFF MANAGEMENT</p><h2>Calling Executives</h2></div><a class="button button-primary" href="{% url 'dashboard:calling-executive-add' %}">Add executive</a></div>
-    <p>Create employee accounts here. The account receives a password setup email and is never granted Django admin or superuser access.</p>
+    <div class="section-heading"><div><p class="eyebrow">STAFF MANAGEMENT</p><h2>Calling Executives</h2></div><a class="button button-primary" href="{% url 'dashboard:calling-executive-add' %}">Create staff account</a></div>
+    <p>Temporary credentials are displayed only once after account creation or password reset. Accounts never receive Django admin or superuser privileges.</p>
+    <form method="get" class="lead-admin-search"><label for="employee-search">Search employees</label><input id="employee-search" type="search" name="search" value="{{ search }}" placeholder="Name, employee ID, or email"><select name="status"><option value="">All statuses</option>{% for value,label in employee_statuses %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="button" type="submit">Search</button></form>
+    <p><a href="{% url 'dashboard:calling-password-security' %}">Password changes and security history</a></p>
     {% if employees %}
-    <div class="table-wrap"><table><thead><tr><th>Employee</th><th>Contact</th><th>Joined</th><th>Target / commission</th><th>Assigned leads</th><th>Status</th><th></th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>Employee</th><th>Contact</th><th>Joined / last login</th><th>Performance</th><th>Password security</th><th>Status / actions</th></tr></thead><tbody>
     {% for employee in employees %}<tr>
-        <td><strong>{{ employee.employee_id }}</strong><small>{{ employee.name }}</small></td>
-        <td>{{ employee.email }}<small>{{ employee.phone|default:"No phone" }}</small></td>
-        <td>{{ employee.joined_at|default:"—" }}</td>
-        <td>{{ employee.calling_target }} calls / month<small>{{ employee.commission_rate }}% default</small></td>
-        <td>{{ employee.lead_count }}</td>
-        <td>{{ employee.get_status_display }}</td>
-        <td><a href="{% url 'dashboard:calling-executive-edit' employee.pk %}">Edit</a></td>
+        <td>{% if employee.profile_picture %}<img class="employee-thumb" src="{% url 'dashboard:calling-executive-photo' employee.pk %}" alt="{{ employee.name }} profile photo">{% endif %}<strong>{{ employee.employee_id }}</strong><small>{{ employee.name|default:"Profile incomplete" }}</small><small>Profile: {% if employee.profile_completed %}Complete{% else %}Incomplete{% endif %}</small><a href="{% url 'dashboard:calling-executive-edit' employee.pk %}">View / edit</a></td>
+        <td>{{ employee.email|default:"Not provided" }}<small>{{ employee.phone|default:"No phone" }}</small><small>{{ employee.alternate_phone|default:"" }}</small></td>
+        <td>{{ employee.joined_at|default:"—" }}<small>Last login: {{ employee.user.last_login|default:"Never" }}</small></td>
+        <td>{{ employee.lead_count }} assigned · {{ employee.call_count }} calls<small>{{ employee.calling_target }} calls / month · {{ employee.commission_rate }}%</small></td>
+        <td>{{ employee.password_change_count }} password changes<small>Last: {{ employee.last_password_change_at|default:"Not changed" }}</small><small>Reset: {{ employee.last_password_reset_at|default:"Never" }}</small><small>First-time change: {% if employee.first_password_changed_at %}Done{% else %}Pending{% endif %}</small><small>{% if employee.must_change_password %}Change required{% else %}No change pending{% endif %}</small></td>
+        <td>{{ employee.get_status_display }}{% if employee.password_reset_required %}<small>Password reset required</small>{% endif %}
+            <form method="post" action="{% url 'dashboard:calling-executive-action' employee.pk %}" class="employee-action-form" onsubmit="return !(['archive','suspend'].includes(this.elements.action.value)) || confirm('Confirm this employee account action?');">{% csrf_token %}<input type="hidden" name="action_token" value="{{ employee.action_token }}"><select name="action" aria-label="Action for {{ employee.employee_id }}"><option value="activate">Activate</option><option value="suspend">Suspend</option><option value="archive">Archive</option><option value="reset_password">Reset password</option><option value="force_password_change">Require password change</option></select><button class="button" type="submit">Apply</button></form>
+        </td>
     </tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<div class="empty-state"><h3>No calling executives yet</h3><p>Create an administrator-invited account to begin assigning leads.</p></div>{% endif %}
+    {% else %}<div class="empty-state"><h3>No calling executives yet</h3><p>Create an administrator-managed account to begin assigning leads.</p></div>{% endif %}
 </section>
 <section class="content-panel">
-    <div class="section-heading"><div><p class="eyebrow">LEAD WORKFLOW</p><h2>Assign or reassign leads</h2></div><a href="{% url 'dashboard:calling-leads-import' %}">Import leads</a></div>
+    <div class="section-heading"><div><p class="eyebrow">LEAD WORKFLOW</p><h2>Assign or reassign leads</h2></div><span><a href="{% url 'dashboard:calling-leads-add' %}">Create one lead</a> · <a href="{% url 'dashboard:calling-leads-import' %}">Import leads</a></span></div>
     {% if leads_to_assign %}
     <form method="get" class="lead-admin-search"><label for="lead-search">Search all leads</label><input id="lead-search" name="lead_search" type="search" value="{{ lead_search }}" placeholder="Lead ID, client, business, phone or email"><button class="button" type="submit">Search</button></form>
     <form method="post" action="{% url 'dashboard:calling-leads-assign' %}">{% csrf_token %}
         <label for="id_executive">Assign or reassign selected leads to</label>{{ assignment_form.executive }}
+        <label class="authorization-check">{{ assignment_form.confirm_outreach_authorized }} {{ assignment_form.confirm_outreach_authorized.label }}</label>
         <div class="table-wrap"><table><thead><tr><th>Select</th><th>Lead ID</th><th>Client</th><th>Phone</th><th>Business</th></tr></thead><tbody>
         {% for lead in leads_to_assign %}<tr><td><input type="checkbox" name="lead_ids" value="{{ lead.pk }}" aria-label="Select {{ lead.client_name }}"></td><td>{{ lead.lead_id }}</td><td>{{ lead.client_name }}</td><td>{{ lead.phone }}</td><td>{{ lead.business_name|default:"—" }}{% if lead.assigned_employee %}<small>Assigned: {{ lead.assigned_employee.name }}</small>{% endif %}</td></tr>{% endfor %}
         </tbody></table></div><button class="button button-primary" type="submit">Assign selected leads</button>

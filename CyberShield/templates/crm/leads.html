@@ -1,0 +1,25 @@
+{% extends "crm/base.html" %}
+{% block title %}My leads{% endblock %}
+{% block heading %}My assigned leads{% endblock %}
+{% block content %}
+<section class="panel">
+    <p class="eyebrow">ASSIGNED CONTACTS</p>
+    <form class="filters" method="get">
+        <input type="search" name="search" value="{{ search }}" placeholder="Name, business, phone, or lead ID">
+        <select name="status"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="secondary-button" type="submit">Search</button>
+    </form>
+    {% if leads %}
+    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Contact</th><th>Business</th><th>Status</th><th>Action</th></tr></thead><tbody>
+    {% for lead in leads %}<tr>
+        <td><strong>{{ lead.client_name }}</strong><small>{{ lead.lead_id }}{% if lead.location %} · {{ lead.location }}{% endif %}</small></td>
+        <td>{% if lead.outreach_authorized and lead.status != "do_not_call" and lead.status != "converted" %}<a class="call-button" href="tel:{{ lead.telephone_uri }}">Call Now</a>{% elif lead.status == "do_not_call" %}<span class="muted">Do not call</span>{% elif not lead.outreach_authorized %}<span class="muted">Authorization not confirmed</span>{% else %}<span class="muted">Converted</span>{% endif %}<small>{{ lead.phone }}</small></td>
+        <td>{{ lead.business_name|default:"—" }}{% if lead.email %}<small>{{ lead.email }}</small>{% endif %}</td>
+        <td><span class="status-chip">{{ lead.get_status_display }}</span></td>
+        <td>{% if lead.outreach_authorized and lead.status != "do_not_call" and lead.status != "converted" %}<a class="text-link" href="{% url 'crm:lead-call' lead.pk %}">Record outcome / view history</a>{% endif %}{% if lead.status == "interested" and lead.outreach_authorized %}<a class="text-link" href="{% url 'crm:interest-request' lead.pk %}">Requirements form</a>{% endif %}</td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><h2>No assigned leads</h2><p>Leads assigned to you will appear here.</p></div>{% endif %}
+    {% if leads.has_other_pages %}<nav class="crm-pagination"><span>Page {{ leads.number }} of {{ leads.paginator.num_pages }}</span>{% if leads.has_previous %}<a href="?page={{ leads.previous_page_number }}&amp;search={{ search|urlencode }}&amp;status={{ status_filter|urlencode }}">Previous</a>{% endif %}{% if leads.has_next %}<a href="?page={{ leads.next_page_number }}&amp;search={{ search|urlencode }}&amp;status={{ status_filter|urlencode }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

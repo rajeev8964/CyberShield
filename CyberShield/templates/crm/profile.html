@@ -1,19 +1,30 @@
 {% extends "crm/base.html" %}
 {% block title %}My profile{% endblock %}
-{% block heading %}My profile{% endblock %}
+{% block heading %}Complete your profile{% endblock %}
 {% block content %}
-<div class="crm-two-col">
-    <section class="panel"><p class="eyebrow">EMPLOYEE DETAILS</p><h2>Profile</h2>
-        <form method="post"><input type="hidden" name="action" value="profile">{% csrf_token %}
-            {% for field in profile_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}{% endfor %}
-            <button class="primary-button" type="submit">Save profile</button>
-        </form>
-    </section>
-    <section class="panel"><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change password</h2>
-        <form method="post"><input type="hidden" name="action" value="password">{% csrf_token %}
-            {% for field in password_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="help-text">{{ field.help_text|safe }}</small>{% endif %}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}{% endfor %}
-            <button class="primary-button" type="submit">Update password</button>
-        </form>
-    </section>
-</div>
+<section class="panel profile-panel">
+    <p class="eyebrow">{% if employee.profile_completed %}EMPLOYEE DETAILS{% else %}PROFILE COMPLETION REQUIRED{% endif %}</p>
+    <h2>Personal profile</h2>
+    <p>Employee ID, role, joining date, commission, and account status are managed by an administrator. Contact and emergency details are visible only to authorized administrators.</p>
+    {% if not photo_storage_ready %}<p class="message warning">Profile-photo uploads are disabled until Cyber Shield configures a persistent Render disk. Contact an administrator.</p>{% endif %}
+    <dl class="profile-readonly">
+        <dt>Employee ID</dt><dd>{{ employee.employee_id }}</dd>
+        <dt>Role</dt><dd>Calling Executive</dd>
+        <dt>Joining date</dt><dd>{{ employee.joined_at|default:"—" }}</dd>
+        <dt>Account status</dt><dd>{{ employee.get_status_display }}</dd>
+    </dl>
+    {% if employee.profile_picture %}
+    <img class="profile-photo" src="{% url 'crm:profile-photo' %}" alt="Your profile photo">
+    {% endif %}
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {% for field in profile_form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+            {% if field.help_text %}<small class="help-text">{{ field.help_text }}</small>{% endif %}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        {% endfor %}
+        {% for error in profile_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button class="primary-button" type="submit">Save profile</button>
+    </form>
+</section>
 {% endblock %}

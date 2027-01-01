@@ -770,4 +770,14 @@ feedbackForm.addEventListener('submit',async e=>{
   feedbackForm.querySelectorAll('.star-rating label').forEach(label=>label.classList.remove('selected'));
  }catch(error){feedbackStatus.textContent=error instanceof Error?error.message:'Unable to submit feedback. Please try again.'}
 });
+</script>
+<script>
+const publicStaffNav = document.querySelector("header nav");
+if (publicStaffNav && !publicStaffNav.querySelector('a[href="/staff/login/"]')) {
+    const staffLogin = document.createElement("a");
+    staffLogin.href = "/staff/login/";
+    staffLogin.textContent = "Staff Login";
+    staffLogin.style.cssText = "border:1px solid #00a9c7;border-radius:999px;padding:8px 13px;color:#075b83;font-weight:700;white-space:nowrap";
+    publicStaffNav.append(staffLogin);
+}
 </script></html>

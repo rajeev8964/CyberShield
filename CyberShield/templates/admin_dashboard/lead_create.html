@@ -1,0 +1,16 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel narrow-panel">
+    <p class="eyebrow">LEAD MANAGEMENT</p>
+    <h2>Create a lead</h2>
+    <p>Only add contacts the organization is authorized to contact. A do-not-call request must be recorded immediately by the assigned executive.</p>
+    <form method="post">{% csrf_token %}
+        {% for field in form %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        {% endfor %}
+        {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button class="button button-primary" type="submit">Create lead</button>
+    </form>
+</section>
+{% endblock %}

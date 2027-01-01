@@ -4,7 +4,8 @@ import hmac
 import io
 import json
 import secrets
-from datetime import timedelta
+import string
+from datetime import date, timedelta
 from decimal import Decimal
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
@@ -14,15 +15,18 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm, PasswordResetForm
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.views import PasswordResetConfirmView
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import ValidationError
 from django.core.mail import BadHeaderError
 from smtplib import SMTPException
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q, Sum
-from django.http import Http404, HttpResponse
+from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -39,16 +43,20 @@ from admin_security.models import AdminLoginThrottle
 
 from .crm_forms import (
     CommissionRuleForm,
+    EmployeeAdministrativeActionForm,
+    ExecutiveCreateForm,
     ExecutiveForm,
     ExecutiveProfileForm,
     InterestedClientRequestForm,
     InterestedRequestReviewForm,
     LeadAssignmentForm,
     LeadCallForm,
+    LeadCreateForm,
     employee_for_user,
 )
 from .models import (
     AdminActivity,
+    CallingAdminNotification,
     Client,
     CommissionRule,
     Employee,
@@ -57,9 +65,11 @@ from .models import (
     ExecutiveNotification,
     InterestedClientRequest,
     Lead,
+    LeadImport,
     LeadAssignment,
     LeadCall,
     Payment,
+    PasswordSecurityEvent,
     Project,
 )
 
@@ -68,16 +78,37 @@ IMPORT_FIELD_LABELS = {
     "source_lead_id": "Lead ID",
     "client_name": "Client name",
     "business_name": "Business name",
+    "contact_person": "Contact person",
     "phone": "Phone number",
     "email": "Email",
     "location": "Location",
     "category": "Business category",
+    "address": "Address",
     "website_url": "Existing website URL",
     "notes": "Additional notes",
 }
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 500
 MAX_IMPORT_COLUMNS = 30
+COMPLETED_CALL_OUTCOMES = (
+    Lead.Status.CONTACTED,
+    Lead.Status.INTERESTED,
+    Lead.Status.NOT_INTERESTED,
+    Lead.Status.FOLLOW_UP,
+    Lead.Status.CALL_BACK_LATER,
+    Lead.Status.PROPOSAL,
+    Lead.Status.CONVERTED,
+    Lead.Status.DO_NOT_CALL,
+)
+
+
+def _notify_calling_admins(kind, title, message, employee=None):
+    return CallingAdminNotification.objects.create(
+        kind=kind,
+        title=title,
+        message=message[:500],
+        employee=employee,
+    )
 
 
 class ExecutivePasswordResetForm(PasswordResetForm):
@@ -166,6 +197,11 @@ def _clear_staff_login_attempts(request, username):
 
 def staff_login(request):
     if request.user.is_authenticated and _is_executive_login_user(request.user):
+        employee = employee_for_user(request.user)
+        if employee and employee.must_change_password:
+            return redirect("crm:change-password")
+        if employee and not employee.profile_completed:
+            return redirect("crm:profile")
         return redirect("crm:dashboard")
     error = ""
     if request.method == "POST":
@@ -175,20 +211,28 @@ def staff_login(request):
         user = None
         if not throttled and username and password:
             User = get_user_model()
-            candidate = None
-            if "@" in username:
-                candidates = User._default_manager.filter(email__iexact=username)
-                if candidates.count() == 1:
-                    candidate = candidates.first()
-            if candidate is None:
-                candidate = User._default_manager.filter(
-                    **{f"{User.USERNAME_FIELD}__iexact": username}
-                ).first()
-            if candidate and candidate.check_password(password) and _is_executive_login_user(candidate):
+            candidate = User._default_manager.filter(
+                employee_record__employee_id__iexact=username,
+                employee_record__status=Employee.Status.ACTIVE,
+                is_active=True,
+                is_staff=False,
+                is_superuser=False,
+            ).select_related("employee_record").first()
+            if (
+                candidate
+                and candidate.check_password(password)
+                and _is_executive_login_user(candidate)
+                and not (
+                    candidate.employee_record.must_change_password
+                    and candidate.employee_record.temporary_password_expires_at
+                    and candidate.employee_record.temporary_password_expires_at <= timezone.now()
+                )
+            ):
                 user = candidate
         if user:
             _clear_staff_login_attempts(request, username)
             login(request, user)
+            employee = user.employee_record
             AdminActivity.objects.create(
                 user=user.get_username(),
                 action="executive_login",
@@ -196,6 +240,34 @@ def staff_login(request):
                 object_id=str(user.pk),
                 ip_address=request.META.get("REMOTE_ADDR") or None,
             )
+            if not PasswordSecurityEvent.objects.filter(
+                employee=employee,
+                kind=PasswordSecurityEvent.Kind.FIRST_LOGIN,
+            ).exists():
+                PasswordSecurityEvent.objects.create(
+                    employee=employee,
+                    kind=PasswordSecurityEvent.Kind.FIRST_LOGIN,
+                    changed_by=PasswordSecurityEvent.ChangedBy.SYSTEM,
+                    actor=user,
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                AdminActivity.objects.create(
+                    user=user.get_username(),
+                    action="executive_first_login",
+                    object_type=Employee._meta.label,
+                    object_id=str(employee.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                _notify_calling_admins(
+                    CallingAdminNotification.Kind.FIRST_LOGIN,
+                    "Calling executive first login",
+                    f"{employee.employee_id} signed in for the first time.",
+                    employee,
+                )
+            if employee.must_change_password:
+                return redirect("crm:change-password")
+            if not employee.profile_completed:
+                return redirect("crm:profile")
             destination = request.POST.get("next", "")
             if destination and url_has_allowed_host_and_scheme(
                 destination, allowed_hosts={request.get_host()}, require_https=request.is_secure()
@@ -206,7 +278,7 @@ def staff_login(request):
         error = (
             "Too many attempts. Try again later."
             if throttled
-            else "The employee ID/email or password is not correct."
+            else "The employee ID or password is not correct, or the temporary credential has expired."
         )
     return render(request, "crm/login.html", {"error": error, "next": request.GET.get("next", "")})
 
@@ -227,7 +299,7 @@ def staff_logout(request):
 
 def staff_forgot_password(request):
     confirmation = False
-    form = PasswordResetForm(request.POST or None)
+    form = ExecutivePasswordResetForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
             form.save(
@@ -248,6 +320,60 @@ def staff_forgot_password(request):
     )
 
 
+class ExecutivePasswordResetConfirmView(PasswordResetConfirmView):
+    template_name = "crm/password_reset_confirm.html"
+    success_url = reverse_lazy("password_reset_complete")
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            user = form.user
+            employee = Employee.objects.filter(
+                user=user,
+                role=Employee.Role.CALLING_EXECUTIVE,
+            ).first()
+            if employee:
+                now = timezone.now()
+                employee.must_change_password = False
+                employee.password_reset_required = False
+                employee.temporary_password_expires_at = None
+                employee.last_password_change_at = now
+                employee.last_password_reset_at = now
+                employee.password_change_count += 1
+                employee.first_password_changed_at = employee.first_password_changed_at or now
+                employee.save(
+                    update_fields=[
+                        "must_change_password",
+                        "password_reset_required",
+                        "temporary_password_expires_at",
+                        "last_password_change_at",
+                        "last_password_reset_at",
+                        "password_change_count",
+                        "first_password_changed_at",
+                        "updated_at",
+                    ]
+                )
+                PasswordSecurityEvent.objects.create(
+                    employee=employee,
+                    kind=PasswordSecurityEvent.Kind.PASSWORD_RESET,
+                    changed_by=PasswordSecurityEvent.ChangedBy.EMPLOYEE,
+                    actor=user,
+                )
+                AdminActivity.objects.create(
+                    user=user.get_username(),
+                    action="executive_password_reset",
+                    object_type=Employee._meta.label,
+                    object_id=str(employee.pk),
+                )
+                _notify_calling_admins(
+                    CallingAdminNotification.Kind.PASSWORD_CHANGED,
+                    "Employee password reset",
+                    f"{employee.employee_id} reset their password through account recovery.",
+                    employee,
+                )
+        return response
+
+
 def _executive_page(view):
     @login_required(login_url="/staff/login/")
     def wrapped(request, *args, **kwargs):
@@ -256,6 +382,16 @@ def _executive_page(view):
             logout(request)
             return render(request, "403.html", status=403)
         request.crm_employee = employee
+        request.crm_unread_count = employee.crm_notifications.filter(
+            read_at__isnull=True
+        ).count()
+        if employee.must_change_password and view.__name__ != "executive_change_password":
+            return redirect("crm:change-password")
+        if (
+            not employee.profile_completed
+            and view.__name__ not in ("executive_profile", "executive_change_password")
+        ):
+            return redirect("crm:profile")
         return view(request, *args, **kwargs)
 
     return wrapped
@@ -284,8 +420,9 @@ def executive_dashboard(request):
         request.GET.get("page")
     )
     today_calls = calls.filter(called_at__date=today).count()
-    completed_calls = calls.exclude(
-        outcome__in=(Lead.Status.NOT_REACHABLE, Lead.Status.WRONG_NUMBER)
+    completed_calls = calls.filter(
+        called_at__date=today,
+        outcome__in=COMPLETED_CALL_OUTCOMES,
     ).count()
     assigned = Lead.objects.filter(assigned_employee=employee)
     notifications = employee.crm_notifications.filter(read_at__isnull=True)[:8]
@@ -309,7 +446,7 @@ def executive_dashboard(request):
         "interested_clients": assigned.filter(status=Lead.Status.INTERESTED).count(),
         "not_interested": assigned.filter(status=Lead.Status.NOT_INTERESTED).count(),
         "pending_followups": assigned.filter(
-            status=Lead.Status.FOLLOW_UP,
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
             next_follow_up__isnull=False,
         ).count(),
         "converted_projects": assigned.filter(status=Lead.Status.CONVERTED).count(),
@@ -324,13 +461,14 @@ def executive_dashboard(request):
         "approved_commission": commission_totals.get(ExecutiveCommission.Status.APPROVED, Decimal("0.00")),
         "paid_commission": commission_totals.get(ExecutiveCommission.Status.PAID, Decimal("0.00")),
         "notifications": notifications,
+        "recent_calls": calls.select_related("lead")[:6],
         "overdue_followups": assigned.filter(
-            status=Lead.Status.FOLLOW_UP,
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
             next_follow_up__isnull=False,
             next_follow_up__lte=timezone.now(),
         )[:8],
         "upcoming_followups": assigned.filter(
-            status=Lead.Status.FOLLOW_UP,
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
             next_follow_up__isnull=False,
             next_follow_up__gt=timezone.now(),
         )[:8],
@@ -339,10 +477,151 @@ def executive_dashboard(request):
 
 
 @_executive_page
+def staff_leads(request):
+    employee = request.crm_employee
+    leads = Lead.objects.filter(assigned_employee=employee)
+    search = request.GET.get("search", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+    if search:
+        leads = leads.filter(
+            Q(lead_id__icontains=search)
+            | Q(client_name__icontains=search)
+            | Q(business_name__icontains=search)
+            | Q(phone__icontains=search)
+        )
+    if status_filter in Lead.Status.values:
+        leads = leads.filter(status=status_filter)
+    page = Paginator(leads, 50).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "crm/leads.html",
+        {
+            "employee": employee,
+            "leads": page,
+            "status_choices": Lead.Status.choices,
+            "search": search,
+            "status_filter": status_filter,
+        },
+    )
+
+
+@_executive_page
+def staff_call_history(request):
+    calls = LeadCall.objects.filter(
+        employee=request.crm_employee
+    ).select_related("lead")
+    return render(
+        request,
+        "crm/call_history.html",
+        {"employee": request.crm_employee, "calls": Paginator(calls, 50).get_page(request.GET.get("page"))},
+    )
+
+
+@_executive_page
+def staff_follow_ups(request):
+    employee = request.crm_employee
+    assigned = Lead.objects.filter(
+        assigned_employee=employee,
+        status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
+        next_follow_up__isnull=False,
+    )
+    now = timezone.now()
+    return render(
+        request,
+        "crm/follow_ups.html",
+        {
+            "employee": employee,
+            "overdue": assigned.filter(next_follow_up__lte=now),
+            "upcoming": assigned.filter(next_follow_up__gt=now),
+            "completed": LeadCall.objects.filter(
+                employee=employee,
+                outcome=Lead.Status.FOLLOW_UP,
+            ).exclude(lead__status=Lead.Status.FOLLOW_UP).select_related("lead")[:50],
+        },
+    )
+
+
+@_executive_page
+def staff_clients(request):
+    requests = InterestedClientRequest.objects.filter(
+        executive=request.crm_employee
+    ).select_related("lead", "project")
+    return render(
+        request,
+        "crm/clients.html",
+        {"employee": request.crm_employee, "requests": Paginator(requests, 50).get_page(request.GET.get("page"))},
+    )
+
+
+@_executive_page
+def staff_commission(request):
+    commissions = ExecutiveCommission.objects.filter(
+        executive=request.crm_employee
+    ).select_related("project", "payment", "rule")
+    totals = commissions.values("status").annotate(total=Sum("amount"))
+    totals_by_status = {row["status"]: row["total"] for row in totals}
+    return render(
+        request,
+        "crm/commission.html",
+        {
+            "employee": request.crm_employee,
+            "commissions": Paginator(commissions, 50).get_page(request.GET.get("page")),
+            "pending_total": totals_by_status.get(ExecutiveCommission.Status.PENDING, Decimal("0.00")),
+            "approved_total": totals_by_status.get(ExecutiveCommission.Status.APPROVED, Decimal("0.00")),
+            "paid_total": totals_by_status.get(ExecutiveCommission.Status.PAID, Decimal("0.00")),
+        },
+    )
+
+
+@_executive_page
+def staff_notifications(request):
+    notifications = request.crm_employee.crm_notifications.all()
+    return render(
+        request,
+        "crm/notifications.html",
+        {"employee": request.crm_employee, "notifications": Paginator(notifications, 50).get_page(request.GET.get("page"))},
+    )
+
+
+@_executive_page
+def staff_settings(request):
+    return redirect("crm:profile")
+
+
+@_executive_page
+def staff_profile_photo(request):
+    employee = request.crm_employee
+    if not employee.profile_picture:
+        raise Http404
+    image = employee.profile_picture.open("rb")
+    header = image.read(12)
+    image.seek(0)
+    if header.startswith(b"\xff\xd8\xff"):
+        content_type = "image/jpeg"
+    elif header.startswith(b"\x89PNG\r\n\x1a\n"):
+        content_type = "image/png"
+    elif header.startswith((b"GIF87a", b"GIF89a")):
+        content_type = "image/gif"
+    elif header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        content_type = "image/webp"
+    else:
+        image.close()
+        raise Http404
+    response = FileResponse(image, content_type=content_type)
+    response["Content-Disposition"] = "inline"
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@_executive_page
 def lead_call(request, pk):
     employee = request.crm_employee
     lead = get_object_or_404(Lead, pk=pk, assigned_employee=employee)
-    if lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED):
+    if (
+        not lead.outreach_authorized
+        or lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED)
+    ):
         return render(request, "403.html", status=403)
     if request.method == "POST":
         form = LeadCallForm(request.POST)
@@ -353,7 +632,10 @@ def lead_call(request, pk):
                     pk=pk,
                     assigned_employee=employee,
                 )
-                if locked_lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED):
+                if (
+                    not locked_lead.outreach_authorized
+                    or locked_lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED)
+                ):
                     return render(request, "403.html", status=403)
                 call = form.save(commit=False)
                 call.lead = locked_lead
@@ -363,13 +645,13 @@ def lead_call(request, pk):
                 locked_lead.status = call.outcome
                 locked_lead.next_follow_up = (
                     call.next_follow_up
-                    if call.outcome == Lead.Status.FOLLOW_UP
+                    if call.outcome in (Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
                     else None
                 )
                 locked_lead.save(
                     update_fields=["status", "next_follow_up", "updated_at"]
                 )
-                if call.outcome == Lead.Status.FOLLOW_UP and call.next_follow_up:
+                if call.outcome in (Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER) and call.next_follow_up:
                     ExecutiveNotification.objects.create(
                         employee=employee,
                         title="Follow-up scheduled",
@@ -399,24 +681,46 @@ def lead_call(request, pk):
 def submit_interest_request(request, pk):
     employee = request.crm_employee
     lead = get_object_or_404(Lead, pk=pk, assigned_employee=employee)
-    if lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED):
+    if (
+        not lead.outreach_authorized
+        or lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED)
+    ):
         return render(request, "403.html", status=403)
     if request.method == "POST":
         form = InterestedClientRequestForm(request.POST)
         if form.is_valid():
-            if InterestedClientRequest.objects.filter(
-                lead=lead, service__iexact=form.cleaned_data["service"],
-                status__in=(InterestedClientRequest.Status.PENDING, InterestedClientRequest.Status.APPROVED),
-            ).exists():
-                messages.error(request, "A current request for this lead and service already exists.")
-                return redirect("crm:dashboard")
             with transaction.atomic():
+                lead = get_object_or_404(
+                    Lead.objects.select_for_update(),
+                    pk=pk,
+                    assigned_employee=employee,
+                )
+                if (
+                    not lead.outreach_authorized
+                    or lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED)
+                ):
+                    return render(request, "403.html", status=403)
+                if InterestedClientRequest.objects.filter(
+                    lead=lead,
+                    service__iexact=form.cleaned_data["service"],
+                    status__in=(
+                        InterestedClientRequest.Status.PENDING,
+                        InterestedClientRequest.Status.APPROVED,
+                    ),
+                ).exists():
+                    messages.error(
+                        request,
+                        "A current request for this lead and service already exists.",
+                    )
+                    return redirect("crm:dashboard")
                 item = form.save(commit=False)
                 item.lead = lead
                 item.executive = employee
                 item.save()
                 details = (
-                    f"Calling executive request. Website type: {item.get_website_type_display()}. "
+                    f"Calling executive request. Category: {item.business_category}. "
+                    f"Website type: {item.get_website_type_display()}. "
+                    f"Delivery timeline: {item.delivery_timeline}. "
                     f"Features: {item.required_features}. Requirements: {item.project_requirements}. "
                     f"Additional notes: {item.additional_notes}"
                 )[:1500]
@@ -438,6 +742,12 @@ def submit_interest_request(request, pk):
                 lead.status = Lead.Status.INTERESTED
                 lead.next_follow_up = None
                 lead.save(update_fields=["status", "next_follow_up", "updated_at"])
+            _notify_calling_admins(
+                CallingAdminNotification.Kind.INTERESTED_REQUEST,
+                "Interested client request submitted",
+                f"{employee.employee_id} submitted a requirements request for lead {lead.lead_id}.",
+                employee,
+            )
             messages.success(request, "Interested client request sent to the founder for review.")
             return redirect("crm:dashboard")
     else:
@@ -448,6 +758,7 @@ def submit_interest_request(request, pk):
                 "contact_number": lead.phone,
                 "email": lead.email,
                 "location": lead.location,
+                "business_category": lead.category,
                 "existing_website": lead.website_url,
             }
         )
@@ -461,39 +772,100 @@ def submit_interest_request(request, pk):
 @_executive_page
 def executive_profile(request):
     employee = request.crm_employee
-    user = request.user
-    profile_form = ExecutiveProfileForm(instance=employee)
-    if request.method == "POST":
-        action = request.POST.get("action", "profile")
-        if action == "password":
-            password_form = PasswordChangeForm(user, request.POST)
-            if password_form.is_valid():
-                user = password_form.save()
-                update_session_auth_hash(request, user)
-                messages.success(request, "Your password was changed.")
-                return redirect("crm:profile")
-        else:
-            profile_form = ExecutiveProfileForm(request.POST, instance=employee)
-            password_form = PasswordChangeForm(user)
-            if profile_form.is_valid():
-                employee.name = profile_form.cleaned_data["name"]
-                employee.email = profile_form.cleaned_data["email"]
-                employee.phone = profile_form.cleaned_data["phone"]
-                employee.save(update_fields=["name", "email", "phone", "updated_at"])
-                user.email = employee.email
-                names = employee.name.split(maxsplit=1)
-                user.first_name = names[0]
-                user.last_name = names[1] if len(names) > 1 else ""
-                user.save(update_fields=["email", "first_name", "last_name"])
-                messages.success(request, "Profile updated.")
-                return redirect("crm:profile")
-    else:
-        profile_form = ExecutiveProfileForm(instance=employee)
-        password_form = PasswordChangeForm(user)
+    profile_form = ExecutiveProfileForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=employee,
+    )
+    if request.method == "POST" and profile_form.is_valid():
+        employee = profile_form.save(commit=False)
+        employee.profile_completed = True
+        employee.save()
+        request.user.email = employee.email or ""
+        names = employee.name.split(maxsplit=1)
+        request.user.first_name = names[0]
+        request.user.last_name = names[1] if len(names) > 1 else ""
+        request.user.save(update_fields=["email", "first_name", "last_name"])
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="executive_profile_completed",
+            object_type=Employee._meta.label,
+            object_id=str(employee.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+        _notify_calling_admins(
+            CallingAdminNotification.Kind.PROFILE_COMPLETED,
+            "Employee profile completed",
+            f"{employee.employee_id} completed their staff profile.",
+            employee,
+        )
+        messages.success(request, "Your employee profile is complete.")
+        return redirect("crm:dashboard")
     return render(
         request,
         "crm/profile.html",
-        {"employee": employee, "profile_form": profile_form, "password_form": password_form},
+        {
+            "employee": employee,
+            "profile_form": profile_form,
+            "photo_storage_ready": settings.PROFILE_PHOTO_STORAGE_CONFIGURED,
+        },
+    )
+
+
+@_executive_page
+def executive_change_password(request):
+    employee = request.crm_employee
+    form = PasswordChangeForm(request.user, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            user = form.save()
+            now = timezone.now()
+            employee.must_change_password = False
+            employee.password_reset_required = False
+            employee.temporary_password_expires_at = None
+            employee.password_change_count += 1
+            employee.last_password_change_at = now
+            employee.first_password_changed_at = employee.first_password_changed_at or now
+            employee.save(
+                update_fields=[
+                    "must_change_password",
+                    "password_reset_required",
+                    "temporary_password_expires_at",
+                    "password_change_count",
+                    "last_password_change_at",
+                    "first_password_changed_at",
+                    "updated_at",
+                ]
+            )
+            PasswordSecurityEvent.objects.create(
+                employee=employee,
+                kind=PasswordSecurityEvent.Kind.PASSWORD_CHANGED,
+                changed_by=PasswordSecurityEvent.ChangedBy.EMPLOYEE,
+                actor=user,
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            AdminActivity.objects.create(
+                user=user.get_username(),
+                action="executive_password_changed",
+                object_type=Employee._meta.label,
+                object_id=str(employee.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            _notify_calling_admins(
+                CallingAdminNotification.Kind.PASSWORD_CHANGED,
+                "Employee password changed",
+                f"{employee.employee_id} changed their password.",
+                employee,
+            )
+        update_session_auth_hash(request, user)
+        messages.success(request, "Your password has been changed.")
+        if not employee.profile_completed:
+            return redirect("crm:profile")
+        return redirect("crm:dashboard")
+    return render(
+        request,
+        "crm/change_password.html",
+        {"employee": employee, "form": form, "forced": employee.must_change_password},
     )
 
 
@@ -517,7 +889,26 @@ def _administrator_required(view):
 def executive_management(request):
     employees = Employee.objects.filter(
         role=Employee.Role.CALLING_EXECUTIVE
-    ).select_related("user").annotate(lead_count=Count("calling_leads"))
+    ).select_related("user").annotate(
+        lead_count=Count("calling_leads", distinct=True),
+        call_count=Count("lead_calls", distinct=True),
+    )
+    search = request.GET.get("search", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+    if search:
+        employees = employees.filter(
+            Q(employee_id__icontains=search)
+            | Q(name__icontains=search)
+            | Q(email__icontains=search)
+        )
+    if status_filter in Employee.Status.values:
+        employees = employees.filter(status=status_filter)
+    token_pool = []
+    for employee in employees:
+        token = secrets.token_urlsafe(24)
+        employee.action_token = token
+        token_pool.append(token)
+    request.session["executive_action_tokens"] = token_pool
     lead_search = request.GET.get("lead_search", "").strip()
     assignable_leads = Lead.objects.select_related("assigned_employee")
     if lead_search:
@@ -537,6 +928,9 @@ def executive_management(request):
         {
             "section_title": "Calling Executives",
             "employees": employees,
+            "employee_statuses": Employee.Status.choices,
+            "status_filter": status_filter,
+            "search": search,
             "assignment_form": LeadAssignmentForm(),
             "leads_to_assign": lead_page,
             "lead_page": lead_page,
@@ -545,109 +939,423 @@ def executive_management(request):
     )
 
 
+def _new_temporary_password():
+    chooser = secrets.SystemRandom()
+    groups = (
+        string.ascii_lowercase,
+        string.ascii_uppercase,
+        string.digits,
+        "!@#$%^&*()-_=+",
+    )
+    while True:
+        password = [chooser.choice(group) for group in groups]
+        password.extend(chooser.choice("".join(groups)) for _ in range(24))
+        chooser.shuffle(password)
+        candidate = "".join(password)
+        try:
+            validate_password(candidate)
+        except ValidationError:
+            continue
+        return candidate
+
+
 @_administrator_required
 def executive_edit(request, pk=None):
+    if pk is None:
+        return _executive_create(request)
     employee = get_object_or_404(
         Employee.objects.select_related("user"),
         pk=pk,
         role=Employee.Role.CALLING_EXECUTIVE,
-    ) if pk else None
+    )
     if request.method == "POST":
-        form = ExecutiveForm(request.POST, instance=employee)
+        form = ExecutiveForm(request.POST, request.FILES, instance=employee)
         if form.is_valid():
-            User = get_user_model()
+            if employee.user_id and (
+                employee.user.is_staff or employee.user.is_superuser
+            ):
+                form.add_error(
+                    None,
+                    "This login has elevated Django access and cannot be managed as an executive account.",
+                )
+                return render(
+                    request,
+                    "admin_dashboard/executive_form.html",
+                    {
+                        "section_title": "Edit Calling Executive",
+                        "form": form,
+                        "employee": employee,
+                    },
+                )
             with transaction.atomic():
                 current = form.save(commit=False)
-                if not employee:
-                    if User._default_manager.filter(
-                        **{f"{User.USERNAME_FIELD}__iexact": current.employee_id}
-                    ).exists():
-                        form.add_error("employee_id", "This employee ID is already a user login.")
-                        return render(
-                            request,
-                            "admin_dashboard/executive_form.html",
-                            {"section_title": "Add Calling Executive", "form": form},
-                        )
-                    if User._default_manager.filter(email__iexact=current.email).exists():
-                        form.add_error("email", "This email address is already associated with a login.")
-                        return render(
-                            request,
-                            "admin_dashboard/executive_form.html",
-                            {"section_title": "Add Calling Executive", "form": form},
-                        )
-                    user = User(
-                        username=current.employee_id,
-                        email=current.email,
-                        is_active=current.status == Employee.Status.ACTIVE,
-                        is_staff=False,
-                        is_superuser=False,
-                    )
-                    names = current.name.split(maxsplit=1)
-                    user.first_name = names[0]
-                    user.last_name = names[1] if len(names) > 1 else ""
-                    user.set_password(secrets.token_urlsafe(48))
-                    user.save()
-                    current.role = Employee.Role.CALLING_EXECUTIVE
-                    current.user = user
-                    current.department = "Calling"
-                    current.designation = "Calling Executive"
-                else:
-                    current.user.username = current.employee_id
-                    current.user.email = current.email
-                    current.user.is_active = current.status == Employee.Status.ACTIVE
-                    names = current.name.split(maxsplit=1)
-                    current.user.first_name = names[0]
-                    current.user.last_name = names[1] if len(names) > 1 else ""
-                    current.user.save(
-                        update_fields=[
-                            "username",
-                            "email",
-                            "is_active",
-                            "first_name",
-                            "last_name",
-                        ]
-                    )
+                previous_status = employee.status
+                current.role = Employee.Role.CALLING_EXECUTIVE
+                current.department = "Calling"
+                current.designation = "Calling Executive"
+                current.profile_completed = employee.profile_completed or bool(
+                    current.name
+                    and current.email
+                    and current.phone
+                    and current.date_of_birth
+                    and current.address
+                    and current.city
+                    and current.state
+                    and current.postal_code
+                    and current.profile_picture
+                )
                 current.save()
+                if employee.user_id:
+                    employee.user.email = current.email or ""
+                    employee.user.is_active = current.status == Employee.Status.ACTIVE
+                    employee.user.save(
+                        update_fields=["email", "is_active"]
+                    )
+                if previous_status != current.status:
+                    event_kind = (
+                        PasswordSecurityEvent.Kind.ACCOUNT_SUSPENDED
+                        if current.status in (Employee.Status.SUSPENDED, Employee.Status.ARCHIVED)
+                        else PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+                    )
+                    PasswordSecurityEvent.objects.create(
+                        employee=current,
+                        kind=event_kind,
+                        changed_by=PasswordSecurityEvent.ChangedBy.ADMINISTRATOR,
+                        actor=request.user,
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
             AdminActivity.objects.create(
                 user=request.user.get_username(),
-                action="executive_created" if not employee else "executive_updated",
+                action="executive_updated",
                 object_type=Employee._meta.label,
                 object_id=str(current.pk),
                 ip_address=request.META.get("REMOTE_ADDR") or None,
             )
-            if not employee and current.status == Employee.Status.ACTIVE:
-                reset_form = ExecutivePasswordResetForm({"email": current.email})
-                sent = reset_form.is_valid()
-                if sent:
-                    try:
-                        reset_form.save(
-                            request=request,
-                            use_https=request.is_secure(),
-                            email_template_name="crm/password_reset_email.html",
-                            subject_template_name="crm/password_reset_subject.txt",
-                            from_email=settings.DEFAULT_FROM_EMAIL,
-                        )
-                    except (BadHeaderError, OSError, SMTPException):
-                        messages.warning(
-                            request,
-                            "Executive account was created, but the invitation email could not be sent.",
-                        )
-                    else:
-                        messages.success(
-                            request, "Executive account created; password setup invitation sent."
-                        )
-                else:
-                    messages.success(request, "Executive account created.")
-            else:
-                messages.success(request, "Executive account details saved.")
+            messages.success(request, "Executive account details saved.")
             return redirect("dashboard:calling-executives")
     else:
         form = ExecutiveForm(instance=employee)
     return render(
         request,
         "admin_dashboard/executive_form.html",
-        {"section_title": "Edit Calling Executive" if employee else "Add Calling Executive", "form": form},
+        {"section_title": "Edit Calling Executive", "form": form, "employee": employee},
     )
+
+
+def _executive_create(request):
+    form = ExecutiveCreateForm(request.POST or None)
+    tokens = request.session.get("executive_create_tokens", [])
+    credential_token = request.POST.get("creation_token", "")
+    if request.method == "GET":
+        credential_token = secrets.token_urlsafe(24)
+        tokens = (tokens + [credential_token])[-5:]
+        request.session["executive_create_tokens"] = tokens
+    elif form.is_valid():
+        if credential_token not in tokens:
+            form.add_error(None, "This account-creation form has expired. Reload and try again.")
+        else:
+            tokens.remove(credential_token)
+            request.session["executive_create_tokens"] = tokens
+            User = get_user_model()
+            status = form.cleaned_data["status"]
+            temporary_password = (
+                form.cleaned_data["temporary_password"] or _new_temporary_password()
+            )
+            with transaction.atomic():
+                employee = Employee.objects.create(
+                    name="",
+                    email=None,
+                    role=Employee.Role.CALLING_EXECUTIVE,
+                    status=status,
+                    department="Calling",
+                    designation="Calling Executive",
+                    joined_at=timezone.localdate(),
+                )
+                employee_id = f"CS-CE-{employee.pk:04d}"
+                while (
+                    Employee.objects.filter(employee_id__iexact=employee_id).exists()
+                    or User._default_manager.filter(
+                        **{f"{User.USERNAME_FIELD}__iexact": employee_id}
+                    ).exists()
+                ):
+                    employee_id = f"CS-CE-{employee.pk:04d}-{secrets.token_hex(2).upper()}"
+                employee.employee_id = employee_id
+                employee.save(update_fields=["employee_id"])
+                user = User(username=employee_id, email="")
+                user.set_password(temporary_password)
+                user.is_active = status == Employee.Status.ACTIVE
+                user.is_staff = False
+                user.is_superuser = False
+                user.save()
+                employee.user = user
+                employee.must_change_password = True
+                employee.password_reset_required = True
+                employee.temporary_password_expires_at = timezone.now() + timedelta(hours=24)
+                employee.save(
+                    update_fields=[
+                        "user",
+                        "must_change_password",
+                        "password_reset_required",
+                        "temporary_password_expires_at",
+                        "updated_at",
+                    ]
+                )
+                PasswordSecurityEvent.objects.create(
+                    employee=employee,
+                    kind=PasswordSecurityEvent.Kind.TEMPORARY_CREDENTIAL_CREATED,
+                    changed_by=PasswordSecurityEvent.ChangedBy.ADMINISTRATOR,
+                    actor=request.user,
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="executive_created",
+                    object_type=Employee._meta.label,
+                    object_id=str(employee.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+            # Keep the one-time password only in this response, not sessions or database fields.
+            response = render(
+                request,
+                "admin_dashboard/temporary_credentials.html",
+                {
+                    "section_title": "Temporary Staff Credentials",
+                    "employee": employee,
+                    "temporary_password": temporary_password,
+                },
+            )
+            response["Cache-Control"] = "no-store, private"
+            return response
+    return render(
+        request,
+        "admin_dashboard/executive_form.html",
+        {
+            "section_title": "Create Calling Executive Account",
+            "form": form,
+            "creation_token": credential_token,
+        },
+    )
+
+
+@_administrator_required
+@require_POST
+def executive_action(request, pk):
+    employee = get_object_or_404(
+        Employee.objects.select_related("user"),
+        pk=pk,
+        role=Employee.Role.CALLING_EXECUTIVE,
+    )
+    token = request.POST.get("action_token", "")
+    tokens = request.session.get("executive_action_tokens", [])
+    if not token or token not in tokens:
+        messages.error(request, "This action form has expired. Reload the employee list and try again.")
+        return redirect("dashboard:calling-executives")
+    tokens.remove(token)
+    request.session["executive_action_tokens"] = tokens
+    form = EmployeeAdministrativeActionForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Choose a valid employee action.")
+        return redirect("dashboard:calling-executives")
+    action = form.cleaned_data["action"]
+    if action == "reset_password":
+        if not employee.user_id:
+            messages.error(request, "This employee has no linked login account.")
+            return redirect("dashboard:calling-executives")
+        if employee.user.is_staff or employee.user.is_superuser:
+            messages.error(request, "An elevated Django account cannot be reset as an executive login.")
+            return redirect("dashboard:calling-executives")
+        with transaction.atomic():
+            temporary_password = _new_temporary_password()
+            user = employee.user
+            user.set_password(temporary_password)
+            user.save(update_fields=["password"])
+            now = timezone.now()
+            employee.must_change_password = True
+            employee.password_reset_required = True
+            employee.temporary_password_expires_at = now + timedelta(hours=24)
+            employee.last_password_reset_at = now
+            employee.password_change_count += 1
+            employee.save(
+                update_fields=[
+                    "must_change_password",
+                    "password_reset_required",
+                    "temporary_password_expires_at",
+                    "last_password_reset_at",
+                    "password_change_count",
+                    "updated_at",
+                ]
+            )
+            PasswordSecurityEvent.objects.create(
+                employee=employee,
+                kind=PasswordSecurityEvent.Kind.PASSWORD_RESET,
+                changed_by=PasswordSecurityEvent.ChangedBy.ADMINISTRATOR,
+                actor=request.user,
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="executive_password_reset_by_admin",
+                object_type=Employee._meta.label,
+                object_id=str(employee.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            _notify_calling_admins(
+                CallingAdminNotification.Kind.ACCOUNT_SECURITY,
+                "Employee password reset",
+                f"Administrator {request.user.get_username()} reset credentials for {employee.employee_id}.",
+                employee,
+            )
+        response = render(
+            request,
+            "admin_dashboard/temporary_credentials.html",
+            {
+                "section_title": "Temporary Staff Credentials",
+                "employee": employee,
+                "temporary_password": temporary_password,
+            },
+        )
+        response["Cache-Control"] = "no-store, private"
+        return response
+    if action == "force_password_change":
+        employee.must_change_password = True
+        employee.password_reset_required = True
+        employee.temporary_password_expires_at = None
+        employee.save(
+            update_fields=[
+                "must_change_password",
+                "password_reset_required",
+                "temporary_password_expires_at",
+                "updated_at",
+            ]
+        )
+        event_kind = PasswordSecurityEvent.Kind.FORCED_CHANGE
+        message = "A password change is now required at the employee's next login."
+    else:
+        status_by_action = {
+            "activate": Employee.Status.ACTIVE,
+            "suspend": Employee.Status.SUSPENDED,
+            "archive": Employee.Status.ARCHIVED,
+        }
+        employee.status = status_by_action[action]
+        if employee.user_id:
+            employee.user.is_active = action == "activate"
+            employee.user.save(update_fields=["is_active"])
+        employee.save(update_fields=["status", "updated_at"])
+        if action == "activate":
+            ExecutiveNotification.objects.create(
+                employee=employee,
+                title="Account activated",
+                message="Your staff account has been activated by an administrator.",
+            )
+        event_kind = (
+            PasswordSecurityEvent.Kind.ACCOUNT_SUSPENDED
+            if action in ("suspend", "archive")
+            else PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+        )
+        message = {
+            "activate": "Employee account activated.",
+            "suspend": "Employee account suspended.",
+            "archive": "Employee account archived.",
+        }[action]
+    PasswordSecurityEvent.objects.create(
+        employee=employee,
+        kind=event_kind,
+        changed_by=PasswordSecurityEvent.ChangedBy.ADMINISTRATOR,
+        actor=request.user,
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
+    if action != "force_password_change":
+        _notify_calling_admins(
+            CallingAdminNotification.Kind.ACCOUNT_SECURITY,
+            "Employee account action",
+            f"{request.user.get_username()} applied {action.replace('_', ' ')} to {employee.employee_id}.",
+            employee,
+        )
+    AdminActivity.objects.create(
+        user=request.user.get_username(),
+        action=f"executive_{action}",
+        object_type=Employee._meta.label,
+        object_id=str(employee.pk),
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
+    messages.success(request, message)
+    return redirect("dashboard:calling-executives")
+
+
+@_administrator_required
+def executive_password_security(request):
+    events = PasswordSecurityEvent.objects.filter(
+        employee__role=Employee.Role.CALLING_EXECUTIVE
+    ).select_related("employee", "actor")
+    employee_id = request.GET.get("employee", "").strip()
+    if employee_id:
+        events = events.filter(employee__employee_id=employee_id)
+    return render(
+        request,
+        "admin_dashboard/password_security.html",
+        {
+            "section_title": "Employee Password Security",
+            "events": Paginator(events, 100).get_page(request.GET.get("page")),
+            "employee_id": employee_id,
+        },
+    )
+
+
+@_administrator_required
+def calling_admin_notifications(request):
+    notifications = CallingAdminNotification.objects.select_related("employee")
+    unread_count = notifications.filter(read_at__isnull=True).count()
+    return render(
+        request,
+        "admin_dashboard/calling_notifications.html",
+        {
+            "section_title": "Calling CRM Notifications",
+            "notifications": Paginator(
+                notifications, 50
+            ).get_page(request.GET.get("page")),
+            "unread_count": unread_count,
+        },
+    )
+
+
+@_administrator_required
+@require_POST
+def mark_calling_admin_notification_read(request, pk):
+    notification = get_object_or_404(CallingAdminNotification, pk=pk)
+    if notification.read_at is None:
+        notification.read_at = timezone.now()
+        notification.save(update_fields=["read_at"])
+    return redirect("dashboard:calling-notifications")
+
+
+@_administrator_required
+def executive_photo(request, pk):
+    employee = get_object_or_404(
+        Employee,
+        pk=pk,
+        role=Employee.Role.CALLING_EXECUTIVE,
+    )
+    if not employee.profile_picture:
+        raise Http404
+    image = employee.profile_picture.open("rb")
+    header = image.read(12)
+    image.seek(0)
+    if header.startswith(b"\xff\xd8\xff"):
+        content_type = "image/jpeg"
+    elif header.startswith(b"\x89PNG\r\n\x1a\n"):
+        content_type = "image/png"
+    elif header.startswith((b"GIF87a", b"GIF89a")):
+        content_type = "image/gif"
+    elif header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        content_type = "image/webp"
+    else:
+        image.close()
+        raise Http404
+    response = FileResponse(image, content_type=content_type)
+    response["Content-Disposition"] = "inline"
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def _read_lead_file(upload):
@@ -718,6 +1426,7 @@ def lead_import(request):
     headers = []
     preview = []
     rows_json = ""
+    filename = ""
     error = ""
     if request.method == "POST" and request.POST.get("action") == "preview":
         upload = request.FILES.get("file")
@@ -725,6 +1434,7 @@ def lead_import(request):
             if not upload:
                 raise ValidationError("Choose a CSV or Excel file.")
             headers, preview = _read_lead_file(upload)
+            filename = upload.name.replace("\\", "/").rsplit("/", 1)[-1][:255]
             rows_json = json.dumps([headers, preview], ensure_ascii=True)
             if len(rows_json) > 1_500_000:
                 raise ValidationError("Preview data is too large; split this file into smaller imports.")
@@ -732,6 +1442,10 @@ def lead_import(request):
             error = str(exception)
     elif request.method == "POST" and request.POST.get("action") == "import":
         try:
+            if request.POST.get("confirm_outreach_authorized") != "on":
+                raise ValidationError(
+                    "Confirm that your organization is authorized to contact these leads before importing."
+                )
             payload = json.loads(request.POST.get("rows_json", ""))
             headers, values = payload
             if (
@@ -804,12 +1518,15 @@ def lead_import(request):
                         source_lead_id=record["source_lead_id"][:40],
                         client_name=record["client_name"][:160],
                         business_name=record["business_name"][:160],
+                        contact_person=record["contact_person"][:160],
                         phone=record["phone"][:32],
                         email=email[:254],
                         location=record["location"][:180],
                         category=record["category"][:120],
+                        address=record["address"][:5000],
                         website_url=record["website_url"][:500],
                         notes=record["notes"][:5000],
+                        outreach_authorized=True,
                         created_by=request.user,
                     )
                     try:
@@ -827,6 +1544,13 @@ def lead_import(request):
                         existing_source_ids.add(source_id)
                         imported_source_ids.add(source_id)
                     created += 1
+                LeadImport.objects.create(
+                    uploaded_by=request.user,
+                    filename=(request.POST.get("filename") or "lead-import").replace("\\", "/").rsplit("/", 1)[-1][:255],
+                    created_count=created,
+                    duplicate_count=duplicates,
+                    invalid_count=invalid,
+                )
             AdminActivity.objects.create(
                 user=request.user.get_username(),
                 action="lead_import",
@@ -837,7 +1561,15 @@ def lead_import(request):
             return render(
                 request,
                 "admin_dashboard/lead_import.html",
-                {"section_title": "Import Leads", "summary": {"created": created, "duplicates": duplicates, "invalid": invalid}},
+                {
+                    "section_title": "Import Leads",
+                    "summary": {
+                        "created": created,
+                        "duplicates": duplicates,
+                        "invalid": invalid,
+                    },
+                    "import_history": LeadImport.objects.select_related("uploaded_by")[:30],
+                },
             )
         except (TypeError, ValueError, KeyError, AttributeError, ValidationError) as exception:
             error = str(exception) or "The file data could not be imported."
@@ -849,9 +1581,34 @@ def lead_import(request):
             "headers": headers,
             "preview": preview[:8],
             "rows_json": rows_json,
+            "filename": filename,
             "field_labels": IMPORT_FIELD_LABELS.items(),
             "error": error,
+            "import_history": LeadImport.objects.select_related("uploaded_by")[:30],
         },
+    )
+
+
+@_administrator_required
+def lead_create(request):
+    form = LeadCreateForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        lead = form.save(commit=False)
+        lead.created_by = request.user
+        lead.save()
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="lead_created",
+            object_type=Lead._meta.label,
+            object_id=str(lead.pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+        messages.success(request, f"Lead {lead.lead_id} created.")
+        return redirect("dashboard:calling-executives")
+    return render(
+        request,
+        "admin_dashboard/lead_create.html",
+        {"section_title": "Create Lead", "form": form},
     )
 
 
@@ -864,12 +1621,24 @@ def assign_leads(request):
         messages.error(request, "Select a valid executive and at least one lead.")
         return redirect("dashboard:calling-executives")
     employee = form.cleaned_data["executive"]
-    leads = list(Lead.objects.filter(pk__in=selected_ids))
     assigned_at = timezone.now()
     with transaction.atomic():
+        leads = list(
+            Lead.objects.select_for_update().filter(pk__in=selected_ids)
+        )
+        if not leads or any(
+            lead.status in (Lead.Status.DO_NOT_CALL, Lead.Status.CONVERTED)
+            for lead in leads
+        ):
+            messages.error(
+                request,
+                "No leads were assigned. Select existing leads that are eligible for outreach.",
+            )
+            return redirect("dashboard:calling-executives")
         Lead.objects.filter(pk__in=[lead.pk for lead in leads]).update(
             assigned_employee=employee,
             assigned_at=assigned_at,
+            outreach_authorized=True,
             updated_at=assigned_at,
         )
         LeadAssignment.objects.bulk_create(
@@ -1044,7 +1813,21 @@ def commission_management(request):
                     ):
                         continue
                     employee = client_request.executive
-                    rule = CommissionRule.objects.filter(is_active=True).order_by("-created_at").first()
+                    rule = (
+                        CommissionRule.objects.filter(is_active=True)
+                        .filter(Q(employee=employee) | Q(employee__isnull=True))
+                        .filter(Q(project=project) | Q(project__isnull=True))
+                        .annotate(
+                            specificity=Case(
+                                When(project=project, then=Value(2)),
+                                When(employee=employee, then=Value(1)),
+                                default=Value(0),
+                                output_field=IntegerField(),
+                            )
+                        )
+                        .order_by("-specificity", "-created_at")
+                        .first()
+                    )
                     if rule:
                         if rule.kind == CommissionRule.Kind.FIXED:
                             if ExecutiveCommission.objects.filter(
@@ -1074,14 +1857,31 @@ def commission_management(request):
                     generated += 1
             messages.success(request, f"Calculated {generated} commission record(s) for recorded payments.")
             return redirect("dashboard:calling-commissions")
-        elif action in ("approve", "pay"):
+        elif action in ("review", "approve", "reject", "pay"):
             commission = get_object_or_404(ExecutiveCommission, pk=request.POST.get("commission_id"))
-            if action == "approve" and commission.status == ExecutiveCommission.Status.PENDING:
+            if action == "review" and commission.status == ExecutiveCommission.Status.PENDING:
+                commission.status = ExecutiveCommission.Status.UNDER_REVIEW
+                commission.save(update_fields=["status"])
+                title = "Commission under review"
+                message = f"Commission for {commission.project.name} is under review."
+            elif action == "approve" and commission.status in (
+                ExecutiveCommission.Status.PENDING,
+                ExecutiveCommission.Status.UNDER_REVIEW,
+            ):
                 commission.status = ExecutiveCommission.Status.APPROVED
                 commission.approved_by = request.user
                 commission.save(update_fields=["status", "approved_by"])
                 title = "Commission approved"
                 message = f"Commission for {commission.project.name} has been approved."
+            elif action == "reject" and commission.status in (
+                ExecutiveCommission.Status.PENDING,
+                ExecutiveCommission.Status.UNDER_REVIEW,
+            ):
+                commission.status = ExecutiveCommission.Status.REJECTED
+                commission.approved_by = request.user
+                commission.save(update_fields=["status", "approved_by"])
+                title = "Commission rejected"
+                message = f"Commission for {commission.project.name} has been rejected."
             elif action == "pay" and commission.status == ExecutiveCommission.Status.APPROVED:
                 commission.status = ExecutiveCommission.Status.PAID
                 commission.payment_reference = request.POST.get("payment_reference", "").strip()[:120]
@@ -1121,40 +1921,77 @@ def reports(request):
     period = request.GET.get("period", "day")
     today = timezone.localdate()
     if period == "week":
-        start = today - timedelta(days=today.weekday())
+        start, end = today - timedelta(days=today.weekday()), today
     elif period == "month":
-        start = today.replace(day=1)
+        start, end = today.replace(day=1), today
+    elif period == "custom":
+        try:
+            start = date.fromisoformat(request.GET.get("start_date", ""))
+            end = date.fromisoformat(request.GET.get("end_date", ""))
+            if start > end or end > today:
+                raise ValueError
+        except ValueError:
+            messages.error(request, "Choose a valid date range ending today or earlier.")
+            period = "day"
+            start = end = today
     else:
         period = "day"
-        start = today
-    calls = LeadCall.objects.filter(called_at__date__gte=start)
-    leads = LeadAssignment.objects.filter(assigned_at__date__gte=start)
-    commissions = ExecutiveCommission.objects.filter(created_at__date__gte=start)
+        start = end = today
+    employee_id = request.GET.get("employee", "").strip()
+    employee = None
+    employees = Employee.objects.filter(
+        role=Employee.Role.CALLING_EXECUTIVE
+    ).order_by("employee_id")
+    if employee_id:
+        employee = get_object_or_404(
+            Employee,
+            employee_id=employee_id,
+            role=Employee.Role.CALLING_EXECUTIVE,
+        )
+    calls = LeadCall.objects.filter(called_at__date__range=(start, end))
+    leads = LeadAssignment.objects.filter(assigned_at__date__range=(start, end))
+    requests = InterestedClientRequest.objects.filter(
+        status=InterestedClientRequest.Status.APPROVED,
+        reviewed_at__date__range=(start, end),
+    )
+    commissions = ExecutiveCommission.objects.filter(
+        created_at__date__range=(start, end)
+    )
+    payments = Payment.objects.filter(
+        verified=True,
+        received_at__range=(start, end),
+        invoice__project__source_enquiry__calling_request__isnull=False,
+    )
+    if employee:
+        calls = calls.filter(employee=employee)
+        leads = leads.filter(employee=employee)
+        requests = requests.filter(executive=employee)
+        commissions = commissions.filter(executive=employee)
+        payments = payments.filter(
+            invoice__project__source_enquiry__calling_request__executive=employee
+        )
+    conversions = requests.count()
     context = {
         "section_title": "Calling Reports",
         "period": period,
         "start": start,
+        "end": end,
+        "employees": employees,
+        "selected_employee": employee,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
         "leads": leads.count(),
         "attempted": calls.count(),
-        "completed": calls.exclude(outcome__in=(Lead.Status.NOT_REACHABLE, Lead.Status.WRONG_NUMBER)).count(),
+        "completed": calls.filter(outcome__in=COMPLETED_CALL_OUTCOMES).count(),
         "interested": calls.filter(outcome=Lead.Status.INTERESTED).count(),
-        "follow_ups": calls.filter(outcome=Lead.Status.FOLLOW_UP).count(),
-        "conversions": InterestedClientRequest.objects.filter(
-            status=InterestedClientRequest.Status.APPROVED,
-            reviewed_at__date__gte=start,
+        "follow_ups": calls.filter(
+            outcome__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
         ).count(),
+        "conversions": conversions,
         "conversion_rate": (
-            InterestedClientRequest.objects.filter(
-                status=InterestedClientRequest.Status.APPROVED,
-                reviewed_at__date__gte=start,
-            ).count() * 100 / calls.count()
-            if calls.exists() else 0
+            conversions * 100 / calls.count() if calls.exists() else 0
         ),
-        "revenue": Payment.objects.filter(
-            verified=True,
-            received_at__gte=start,
-            invoice__project__source_enquiry__calling_request__isnull=False,
-        ).aggregate(value=Sum("amount"))["value"] or Decimal("0.00"),
+        "revenue": payments.aggregate(value=Sum("amount"))["value"] or Decimal("0.00"),
         "commission_total": commissions.aggregate(value=Sum("amount"))["value"] or Decimal("0.00"),
     }
     return render(request, "admin_dashboard/calling_reports.html", context)
@@ -1169,16 +2006,35 @@ def _safe_spreadsheet_value(value):
 
 @_administrator_required
 def report_export(request):
-    if request.GET.get("period") not in ("day", "week", "month"):
+    period = request.GET.get("period", "")
+    if period not in ("day", "week", "month", "custom"):
         raise Http404
-    period = request.GET["period"]
     today = timezone.localdate()
-    start = today if period == "day" else today - timedelta(days=today.weekday()) if period == "week" else today.replace(day=1)
+    if period == "day":
+        start = end = today
+    elif period == "week":
+        start, end = today - timedelta(days=today.weekday()), today
+    elif period == "month":
+        start, end = today.replace(day=1), today
+    else:
+        try:
+            start = date.fromisoformat(request.GET.get("start_date", ""))
+            end = date.fromisoformat(request.GET.get("end_date", ""))
+            if start > end or end > today:
+                raise ValueError
+        except ValueError as error:
+            raise Http404("Invalid report date range.") from error
+    employee_id = request.GET.get("employee", "").strip()
+    calls = LeadCall.objects.filter(
+        called_at__date__range=(start, end)
+    ).select_related("employee", "lead")
+    if employee_id:
+        calls = calls.filter(employee__employee_id=employee_id)
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Calling report"
     sheet.append(["Date", "Executive", "Lead", "Call outcome", "Call notes", "Duration (seconds)", "Follow-up"])
-    for call in LeadCall.objects.filter(called_at__date__gte=start).select_related("employee", "lead"):
+    for call in calls:
         sheet.append([
             call.called_at.isoformat(),
             _safe_spreadsheet_value(call.employee.name),
@@ -1236,7 +2092,7 @@ def mark_notification_read(request, pk):
     )
     notification.read_at = timezone.now()
     notification.save(update_fields=["read_at"])
-    return redirect("crm:dashboard")
+    return redirect("crm:notifications")
 
 
 @_administrator_required
@@ -1245,7 +2101,19 @@ def lead_template_download(request):
     sheet = workbook.active
     sheet.title = "Leads"
     sheet.append(list(IMPORT_FIELD_LABELS.values()))
-    sheet.append(["SRC-001", "Example Client", "Example Business", "+91 9876543210", "client@example.com", "Gwalior", "Retail", "https://example.com", "Ask for the decision maker"])
+    sheet.append([
+        "SRC-001",
+        "Example Client",
+        "Example Business",
+        "Asha Sharma",
+        "+91 9876543210",
+        "client@example.com",
+        "Gwalior",
+        "Retail",
+        "Example address",
+        "https://example.com",
+        "Ask for the decision maker",
+    ])
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)

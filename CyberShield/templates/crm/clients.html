@@ -1,0 +1,13 @@
+{% extends "crm/base.html" %}
+{% block title %}My clients{% endblock %}
+{% block heading %}Interested client requests{% endblock %}
+{% block content %}
+<section class="panel">
+    <p class="eyebrow">ADMIN-REVIEWED REQUESTS</p>
+    {% if requests %}
+    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Service</th><th>Submitted</th><th>Status</th><th>Project</th></tr></thead><tbody>
+    {% for item in requests %}<tr><td>{{ item.client_name }}<small>{{ item.business_name|default:"" }} · {{ item.contact_number }}</small></td><td>{{ item.service }}</td><td>{{ item.created_at|date:"Y-m-d H:i T" }}</td><td>{{ item.get_status_display }}</td><td>{% if item.project %}{{ item.project.project_code }} · {{ item.project.get_status_display }}{% else %}Awaiting review{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><h2>No client requests yet</h2><p>Submit requirements from an interested assigned lead.</p></div>{% endif %}
+</section>
+{% endblock %}

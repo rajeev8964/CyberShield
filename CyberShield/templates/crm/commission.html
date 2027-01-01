@@ -1,0 +1,17 @@
+{% extends "crm/base.html" %}
+{% block title %}My commission{% endblock %}
+{% block heading %}My commission{% endblock %}
+{% block content %}
+<section class="kpi-grid" aria-label="Commission totals">
+    <article class="kpi"><span>Pending</span><strong>₹{{ pending_total|floatformat:2 }}</strong></article>
+    <article class="kpi"><span>Approved</span><strong>₹{{ approved_total|floatformat:2 }}</strong></article>
+    <article class="kpi"><span>Paid</span><strong>₹{{ paid_total|floatformat:2 }}</strong></article>
+</section>
+<section class="panel"><p class="eyebrow">PROJECT AND PAYMENT HISTORY</p>
+    {% if commissions %}
+    <div class="table-wrap"><table><thead><tr><th>Project</th><th>Payment received</th><th>Rule</th><th>Commission</th><th>Status</th><th>Payment reference</th></tr></thead><tbody>
+    {% for commission in commissions %}<tr><td>{{ commission.project.project_code }} · {{ commission.project.name }}</td><td>₹{{ commission.eligible_amount|floatformat:2 }}</td><td>{{ commission.rule.name|default:"Employee rate" }} ({{ commission.applied_rate }})</td><td>₹{{ commission.amount|floatformat:2 }}</td><td>{{ commission.get_status_display }}</td><td>{{ commission.payment_reference|default:"—" }}{% if commission.paid_at %}<small>{{ commission.paid_at|date:"Y-m-d H:i T" }}</small>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><h2>No commission records yet</h2><p>Commissions are calculated only for administrator-verified eligible payments.</p></div>{% endif %}
+</section>
+{% endblock %}

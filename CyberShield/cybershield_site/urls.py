@@ -7,9 +7,10 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.http import FileResponse, Http404, HttpResponse
 from django.templatetags.static import static
-from django.urls import include, path, reverse, reverse_lazy
+from django.urls import include, path, reverse
 from django.utils import timezone
 from django.views.generic.base import RedirectView
+from business.crm_views import ExecutivePasswordResetConfirmView
 
 from admin_security.recovery_views import (
     password_recovery,
@@ -182,10 +183,7 @@ urlpatterns = [
     path("api/", include("business.urls")),
     path(
         "staff/reset/<uidb64>/<token>/",
-        auth_views.PasswordResetConfirmView.as_view(
-            template_name="crm/password_reset_confirm.html",
-            success_url=reverse_lazy("password_reset_complete"),
-        ),
+        ExecutivePasswordResetConfirmView.as_view(),
         name="password_reset_confirm",
     ),
     path(
