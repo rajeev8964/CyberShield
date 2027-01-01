@@ -305,7 +305,7 @@ def _render_recovery(request, status=200, stage=None, form=None):
     context = {
         "stage": stage or "send",
         "masked_email": _mask_email(settings.ADMIN_RECOVERY_EMAIL),
-        "recovery_configured": bool(settings.ADMIN_RECOVERY_EMAIL.strip()),
+        "recovery_configured": bool(user and _email_is_ready()),
         "otp_slots": tuple(range(1, 7)),
         "otp_seconds_remaining": (
             _remaining_seconds(challenge.expires_at, now) if challenge else 0

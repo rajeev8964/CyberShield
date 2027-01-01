@@ -322,6 +322,26 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.assertContains(response, "Send OTP")
         self.assertContains(response, "password_recovery.js")
 
+    def test_initial_page_disables_recovery_when_provider_configuration_is_missing(self):
+        with override_settings(
+            DEBUG=False,
+            EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+            RESEND_API_KEY="",
+        ):
+            response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Send OTP")
+        self.assertContains(response, "email provider configuration needs attention")
+
+    def test_initial_page_disables_recovery_when_no_authorized_admin_matches(self):
+        with override_settings(ADMIN_RECOVERY_EMAIL="other@example.test"):
+            response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Send OTP")
+        self.assertContains(response, "authorized admin account")
+
     def test_otp_email_is_branded_and_code_is_only_stored_as_keyed_hash(self):
         self.send_code()
         challenge = self.current_challenge()
