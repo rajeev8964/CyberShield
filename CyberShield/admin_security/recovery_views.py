@@ -486,23 +486,24 @@ def send_password_recovery_otp(request):
 
 def _email_failure_message(error):
     if isinstance(error, EmailDeliveryError):
-        if error.status_code in (401, 403):
+        status_code = error.status_code
+        if status_code in (401, 403):
             return (
                 "Resend rejected the API key or sender permission. Check RESEND_API_KEY "
                 "and the sender's authorization in the Resend account."
             )
-        if error.status_code == 422:
+        if status_code == 422:
             return (
                 "Resend rejected the sender or recipient. onboarding@resend.dev can "
                 "only send to a verified Resend test recipient; otherwise use a "
                 "verified sender domain."
             )
-        if error.status_code == 429:
+        if status_code == 429:
             return "Resend is rate-limiting email requests. Wait before trying again."
+        if status_code is not None and status_code >= 500:
+            return "Resend is temporarily unavailable. Try again later."
     if isinstance(error, (OSError, SMTPException)):
         return "The email provider could not be reached. Try again later."
-    if isinstance(error, EmailDeliveryError) and error.status_code >= 500:
-        return "Resend is temporarily unavailable. Try again later."
     return (
         "The verification email could not be accepted. Check the Resend API key, "
         "sender, and recipient configuration, then try again."
