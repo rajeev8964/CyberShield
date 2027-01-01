@@ -137,16 +137,19 @@ class AdminPasswordChangeView(PasswordChangeView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         recovery_email = getattr(self.request.user, "admin_recovery_email", None)
+        recovery_email_verified = bool(
+            recovery_email and recovery_email.is_verified_for(self.request.user)
+        )
         context.update(
             {
                 "section_title": "Change Password",
                 "min_password_length": max(
                     12, SecurityPolicy.current().password_min_length
                 ),
-                "recovery_email": self.request.user.email,
-                "recovery_email_verified": bool(
-                    recovery_email and recovery_email.is_verified_for(self.request.user)
+                "recovery_email": (
+                    recovery_email.email if recovery_email_verified else ""
                 ),
+                "recovery_email_verified": recovery_email_verified,
             }
         )
         return context

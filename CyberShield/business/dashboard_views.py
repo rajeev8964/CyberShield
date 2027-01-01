@@ -670,13 +670,16 @@ def project_detail(request, pk):
 @_dashboard_permissions
 def settings_view(request):
     recovery_email = getattr(request.user, "admin_recovery_email", None)
+    recovery_email_verified = bool(
+        recovery_email and recovery_email.is_verified_for(request.user)
+    )
     context = {
         "section_title": "Settings",
         "session_timeout_minutes": SecurityPolicy.current().session_timeout_minutes,
-        "recovery_email": request.user.email,
-        "recovery_email_verified": bool(
-            recovery_email and recovery_email.is_verified_for(request.user)
+        "recovery_email": (
+            recovery_email.email if recovery_email_verified else ""
         ),
+        "recovery_email_verified": recovery_email_verified,
     }
     return render(request, "admin_dashboard/settings.html", context)
 

@@ -16,11 +16,20 @@ class AdminRecoveryEmail(models.Model):
     otp_verified_at = models.DateTimeField(null=True, blank=True)
 
     def is_verified_for(self, user):
+        configured_email = settings.ADMIN_RECOVERY_EMAIL.strip()
+        configured_username = settings.ADMIN_RECOVERY_USERNAME.strip()
         return bool(
-            self.otp_verified_at
+            self.user_id == user.pk
+            and configured_username
+            and user.get_username() == configured_username
+            and user.is_active
+            and user.is_staff
+            and user.is_superuser
+            and user.has_usable_password()
+            and self.otp_verified_at
             and self.email
-            and user.email
-            and self.email.casefold() == user.email.casefold()
+            and configured_email
+            and self.email.casefold() == configured_email.casefold()
         )
 
 

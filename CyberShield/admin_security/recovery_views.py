@@ -52,7 +52,8 @@ def _mask_email(email):
 
 def _configured_admin():
     address = settings.ADMIN_RECOVERY_EMAIL.strip()
-    if not address:
+    username = settings.ADMIN_RECOVERY_USERNAME.strip()
+    if not address or not username:
         return None
     try:
         validate_email(address)
@@ -60,10 +61,10 @@ def _configured_admin():
         return None
 
     User = get_user_model()
-    email_field = User.get_email_field_name()
+    username_field = User.USERNAME_FIELD
     matches = list(
         User._default_manager.filter(
-            **{f"{email_field}__iexact": address},
+            **{username_field: username},
             is_active=True,
             is_staff=True,
             is_superuser=True,
@@ -72,27 +73,22 @@ def _configured_admin():
     if len(matches) != 1:
         return None
     user = matches[0]
-    actual_email = getattr(user, email_field, "") or ""
-    if (
-        actual_email.casefold() != address.casefold()
-        or not user.has_usable_password()
-    ):
+    if user.get_username() != username or not user.has_usable_password():
         return None
     return user
 
 
 def _authorized_user(user):
-    User = get_user_model()
-    email_field = User.get_email_field_name()
     address = settings.ADMIN_RECOVERY_EMAIL.strip()
-    actual_email = getattr(user, email_field, "") or ""
+    username = settings.ADMIN_RECOVERY_USERNAME.strip()
     return bool(
         address
+        and username
         and user.is_active
         and user.is_staff
         and user.is_superuser
         and user.has_usable_password()
-        and actual_email.casefold() == address.casefold()
+        and user.get_username() == username
     )
 
 

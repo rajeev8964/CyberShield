@@ -260,7 +260,8 @@ class FounderSuperuserProvisioningTests(TestCase):
     EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
     EMAIL_SENDER_CONFIGURED=True,
     DEFAULT_FROM_EMAIL="onboarding@resend.dev",
-    ADMIN_RECOVERY_EMAIL="owner@example.test",
+    ADMIN_RECOVERY_EMAIL="recovery@example.test",
+    ADMIN_RECOVERY_USERNAME="rriscrazy@gmail",
     OTP_HASH_SECRET="otp-test-secret-with-at-least-thirty-two-bytes",
     OTP_EXPIRY_SECONDS=300,
     OTP_RESEND_COOLDOWN_SECONDS=60,
@@ -317,7 +318,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         response = self.client.get(reverse("admin_password_recovery"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Forgot Password")
-        self.assertContains(response, "ow***@example.test")
+        self.assertContains(response, "re***@example.test")
         self.assertNotContains(response, self.owner.email)
         self.assertContains(response, "Send OTP")
         self.assertContains(response, "password_recovery.js")
@@ -335,7 +336,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.assertContains(response, "email provider configuration needs attention")
 
     def test_initial_page_disables_recovery_when_no_authorized_admin_matches(self):
-        with override_settings(ADMIN_RECOVERY_EMAIL="other@example.test"):
+        with override_settings(ADMIN_RECOVERY_USERNAME="other-admin"):
             response = self.client.get(reverse("admin_password_recovery"))
 
         self.assertEqual(response.status_code, 200)
@@ -347,7 +348,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         challenge = self.current_challenge()
         code = self.email_code()
 
-        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+        self.assertEqual(mail.outbox[0].to, [settings.ADMIN_RECOVERY_EMAIL])
         self.assertEqual(
             mail.outbox[0].subject,
             "Cyber Shield \u2013 Admin Password Recovery OTP",
@@ -393,7 +394,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
 
         invalid = self.verify_code(first_code)
         self.assertEqual(invalid.status_code, 302)
-        self.assertEqual(mail.outbox[1].to, [self.owner.email])
+        self.assertEqual(mail.outbox[1].to, [settings.ADMIN_RECOVERY_EMAIL])
         second_challenge = self.current_challenge()
         self.assertEqual(second_challenge.attempts, 1)
         self.assertNotEqual(first_code, second_code)
@@ -480,6 +481,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
             ).exists()
         )
         self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(mail.outbox[1].to, [settings.ADMIN_RECOVERY_EMAIL])
         self.assertIn("password updated", mail.outbox[1].subject.lower())
         self.assertNotIn(self.NEW_PASSWORD, mail.outbox[1].body)
 
@@ -550,7 +552,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
         self.assertFalse(AdminPasswordRecoveryChallenge.objects.exists())
 
     def test_recovery_is_limited_to_configured_active_superuser(self):
-        with override_settings(ADMIN_RECOVERY_EMAIL="other@example.test"):
+        with override_settings(ADMIN_RECOVERY_USERNAME="other-admin"):
             response = self.client.post(
                 reverse("admin_password_recovery_send_otp")
             )
@@ -568,7 +570,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
             is_active=True,
             is_staff=True,
         )
-        with override_settings(ADMIN_RECOVERY_EMAIL="ordinary@example.test"):
+        with override_settings(ADMIN_RECOVERY_USERNAME="ordinary@example.test"):
             response = self.client.post(
                 reverse("admin_password_recovery_send_otp")
             )
@@ -1151,6 +1153,8 @@ class AdminAuthenticationTests(TestCase):
     EMAIL_CUSTOM_BACKEND_CONFIGURED=True,
     EMAIL_SENDER_CONFIGURED=True,
     DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    ADMIN_RECOVERY_EMAIL="recovery-contact@example.test",
+    ADMIN_RECOVERY_USERNAME="founder-password@example.test",
 )
 class AdminPasswordChangeTests(TestCase):
     CURRENT_PASSWORD = "Existing-Admin-Password-684!"
@@ -1164,7 +1168,7 @@ class AdminPasswordChangeTests(TestCase):
         )
         AdminRecoveryEmail.objects.create(
             user=self.owner,
-            email=self.owner.email,
+            email=settings.ADMIN_RECOVERY_EMAIL,
             otp_verified_at=timezone.now(),
         )
 
@@ -1253,7 +1257,7 @@ class AdminPasswordChangeTests(TestCase):
         self.owner.refresh_from_db()
         self.assertTrue(self.owner.check_password(self.NEW_PASSWORD))
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+        self.assertEqual(mail.outbox[0].to, [settings.ADMIN_RECOVERY_EMAIL])
         self.assertIn("password updated", mail.outbox[0].subject.lower())
         self.assertNotIn(self.NEW_PASSWORD, mail.outbox[0].body)
         self.assertTrue(
