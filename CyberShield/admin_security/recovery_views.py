@@ -22,7 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from business.models import AdminActivity
 
 from .email_backend import EmailDeliveryError
-from .email_status import email_delivery_state
+from .email_status import email_delivery_diagnostic, email_delivery_state
 from .forms import AdminRecoveryOtpForm, AdminSetPasswordForm
 from .founder_identity import is_authorized_recovery_user
 from .models import (
@@ -105,7 +105,32 @@ def _email_is_ready():
 
 
 def _hash_secret_ready():
-    return len(settings.OTP_HASH_SECRET) >= 32
+    secret = settings.OTP_HASH_SECRET
+    return bool(
+        len(secret) >= 32
+        and secret.isascii()
+        and all(
+            character.isprintable() and not character.isspace()
+            for character in secret
+        )
+        and len(set(secret)) >= 16
+    )
+
+
+def _log_recovery_readiness(user):
+    failures = []
+    if user is None:
+        failures.append("admin_identity_missing_or_ambiguous")
+    email_status = email_delivery_diagnostic()
+    if email_status != "ready":
+        failures.append(email_status)
+    if not _hash_secret_ready():
+        failures.append("otp_hash_secret_missing_or_invalid")
+    if failures:
+        logger.warning(
+            "Admin password recovery is unavailable; checks=%s.",
+            ",".join(failures),
+        )
 
 
 def _keyed_digest(message, purpose):
@@ -266,7 +291,7 @@ def _grant_is_valid(grant, user, now=None):
 
 def _grant_from_session(request, user):
     raw_token = request.session.get(GRANT_SESSION_KEY)
-    if not raw_token or user is None or len(settings.OTP_HASH_SECRET) < 32:
+    if not raw_token or user is None or not _hash_secret_ready():
         return None
     digest = _grant_digest(raw_token)
     grant = (
@@ -291,6 +316,9 @@ def _remaining_seconds(until, now):
 def _render_recovery(request, status=200, stage=None, form=None):
     now = timezone.now()
     user = _configured_admin()
+    recovery_configured = bool(user and _email_is_ready())
+    if not recovery_configured:
+        _log_recovery_readiness(user)
     grant = _grant_from_session(request, user)
     challenge = None
     if grant:
@@ -302,7 +330,7 @@ def _render_recovery(request, status=200, stage=None, form=None):
     context = {
         "stage": stage or "send",
         "masked_email": _mask_email(settings.ADMIN_RECOVERY_EMAIL),
-        "recovery_configured": bool(user and _email_is_ready()),
+        "recovery_configured": recovery_configured,
         "otp_slots": tuple(range(1, 7)),
         "otp_seconds_remaining": (
             _remaining_seconds(challenge.expires_at, now) if challenge else 0

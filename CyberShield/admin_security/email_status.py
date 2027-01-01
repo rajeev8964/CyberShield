@@ -78,3 +78,19 @@ def email_delivery_state():
     ):
         return "pending"
     return "configured"
+
+
+def email_delivery_diagnostic():
+    backend = settings.EMAIL_BACKEND.lower()
+    if backend.endswith(".resendemailbackend"):
+        if not resend_api_key_is_configured():
+            return "resend_api_key_missing_or_invalid"
+        if not settings.EMAIL_SENDER_CONFIGURED or not settings.DEFAULT_FROM_EMAIL.strip():
+            return "email_sender_missing"
+        if not _resend_sender_is_ready():
+            return "resend_sender_or_test_recipient_not_ready"
+        return "ready"
+
+    if email_delivery_state() == "configured":
+        return "ready"
+    return "email_provider_not_configured"

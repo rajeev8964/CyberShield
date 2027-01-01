@@ -263,7 +263,7 @@ class FounderSuperuserProvisioningTests(TestCase):
     ADMIN_RECOVERY_EMAIL="recovery@example.test",
     RESEND_TEST_RECIPIENT="recovery@example.test",
     ADMIN_RECOVERY_USERNAME="rrisrazy@gmail.com",
-    OTP_HASH_SECRET="otp-test-secret-with-at-least-thirty-two-bytes",
+    OTP_HASH_SECRET="Test-Only-Recovery-Secret-684!A7b2C5d9F0g3H6j",
     OTP_EXPIRY_SECONDS=300,
     OTP_RESEND_COOLDOWN_SECONDS=60,
     OTP_MAX_ATTEMPTS=5,
@@ -330,11 +330,37 @@ class AdminOtpPasswordRecoveryTests(TestCase):
             EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
             RESEND_API_KEY="",
         ):
-            response = self.client.get(reverse("admin_password_recovery"))
+            with self.assertLogs(
+                "admin_security.recovery_views", level="WARNING"
+            ) as captured:
+                response = self.client.get(reverse("admin_password_recovery"))
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Send OTP")
         self.assertContains(response, "email provider configuration needs attention")
+        log_output = "\n".join(captured.output)
+        self.assertIn("resend_api_key_missing_or_invalid", log_output)
+        self.assertNotIn(settings.ADMIN_RECOVERY_EMAIL, log_output)
+
+    def test_short_otp_hash_secret_is_logged_as_a_sanitized_readiness_failure(self):
+        with override_settings(OTP_HASH_SECRET="short"):
+            with self.assertLogs(
+                "admin_security.recovery_views", level="WARNING"
+            ) as captured:
+                response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "otp_hash_secret_missing_or_invalid",
+            "\n".join(captured.output),
+        )
+
+    def test_low_diversity_otp_hash_secret_is_rejected(self):
+        with override_settings(OTP_HASH_SECRET="A" * 64):
+            response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Send OTP")
 
     def test_initial_page_disables_recovery_when_no_authorized_admin_matches(self):
         with override_settings(ADMIN_RECOVERY_USERNAME="other-admin"):
