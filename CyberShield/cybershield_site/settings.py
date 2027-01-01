@@ -118,6 +118,11 @@ if database_url:
         )
     }
 else:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "Set DATABASE_URL to a persistent production database. "
+            "SQLite on Render's ephemeral filesystem can lose admin accounts."
+        )
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
@@ -199,6 +204,7 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() == "true"
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+RESEND_TEST_RECIPIENT = os.environ.get("RESEND_TEST_RECIPIENT", "").strip()
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
 EMAIL_FROM_NAME = os.environ.get(
     "EMAIL_FROM_NAME", "Cyber Shield Security"

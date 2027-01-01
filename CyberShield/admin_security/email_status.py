@@ -1,4 +1,42 @@
+from email.utils import parseaddr
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+
+def resend_api_key_is_configured():
+    key = settings.RESEND_API_KEY
+    return bool(
+        key
+        and key.isascii()
+        and all(
+            character.isprintable() and not character.isspace()
+            for character in key
+        )
+    )
+
+
+def _resend_sender_is_ready():
+    sender = parseaddr(settings.DEFAULT_FROM_EMAIL)[1]
+    try:
+        validate_email(sender)
+    except ValidationError:
+        return False
+
+    domain = sender.rsplit("@", 1)[1].casefold()
+    if domain == "resend.dev" or domain.endswith(".resend.dev"):
+        authorized_test_recipient = getattr(
+            settings, "RESEND_TEST_RECIPIENT", ""
+        ).strip()
+        recovery_recipient = settings.ADMIN_RECOVERY_EMAIL.strip()
+        return bool(
+            authorized_test_recipient
+            and recovery_recipient
+            and authorized_test_recipient.casefold()
+            == recovery_recipient.casefold()
+        )
+    return True
 
 
 def email_delivery_state():
@@ -10,9 +48,10 @@ def email_delivery_state():
         return (
             "configured"
             if (
-                settings.RESEND_API_KEY.strip()
+                resend_api_key_is_configured()
                 and settings.EMAIL_SENDER_CONFIGURED
                 and settings.DEFAULT_FROM_EMAIL.strip()
+                and _resend_sender_is_ready()
             )
             else "pending"
         )

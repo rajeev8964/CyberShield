@@ -21,6 +21,8 @@ services:
         value: /tmp/cybershield
       - key: DJANGO_ALLOWED_HOSTS
         value: 127.0.0.1,localhost
+      - key: DATABASE_URL
+        sync: false
       - key: CSRF_TRUSTED_ORIGINS
         value: ""
       - key: EMAIL_BACKEND
@@ -30,7 +32,7 @@ services:
       - key: ADMIN_RECOVERY_EMAIL
         value: rriscrazy@gmail.com
       - key: ADMIN_RECOVERY_USERNAME
-        value: rriscrazy@gmail.com
+        value: rriscrazy@gmail
       - key: OTP_HASH_SECRET
         sync: false
       - key: OTP_EXPIRY_SECONDS
@@ -43,5 +45,7 @@ services:
         value: "300"
       - key: EMAIL_FROM
         value: onboarding@resend.dev
+      - key: RESEND_TEST_RECIPIENT
+        value: ""
       - key: EMAIL_FROM_NAME
         value: Cyber Shield Security

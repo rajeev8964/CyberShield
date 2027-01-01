@@ -6,6 +6,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from django.conf import settings
 from django.core.mail.backends.base import BaseEmailBackend
 
+from .email_status import resend_api_key_is_configured
+
 
 logger = logging.getLogger(__name__)
 RESEND_EMAILS_URL = "https://api.resend.com/emails"
@@ -28,7 +30,7 @@ class ResendEmailBackend(BaseEmailBackend):
         if not messages:
             return 0
         if (
-            not settings.RESEND_API_KEY
+            not resend_api_key_is_configured()
             or not settings.EMAIL_SENDER_CONFIGURED
             or not settings.DEFAULT_FROM_EMAIL.strip()
         ):

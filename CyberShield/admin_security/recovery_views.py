@@ -24,6 +24,7 @@ from business.models import AdminActivity
 from .email_backend import EmailDeliveryError
 from .email_status import email_delivery_state
 from .forms import AdminRecoveryOtpForm, AdminSetPasswordForm
+from .founder_identity import is_authorized_recovery_user
 from .models import (
     AdminLoginThrottle,
     AdminPasswordRecoveryChallenge,
@@ -52,8 +53,7 @@ def _mask_email(email):
 
 def _configured_admin():
     address = settings.ADMIN_RECOVERY_EMAIL.strip()
-    username = settings.ADMIN_RECOVERY_USERNAME.strip()
-    if not address or not username:
+    if not address or not settings.ADMIN_RECOVERY_USERNAME.strip():
         return None
     try:
         validate_email(address)
@@ -61,35 +61,36 @@ def _configured_admin():
         return None
 
     User = get_user_model()
-    username_field = User.USERNAME_FIELD
     matches = list(
         User._default_manager.filter(
-            **{username_field: username},
+            **{User.USERNAME_FIELD: settings.ADMIN_RECOVERY_USERNAME.strip()},
             is_active=True,
             is_staff=True,
             is_superuser=True,
         )[:2]
     )
-    if len(matches) != 1:
+    if len(matches) == 1 and is_authorized_recovery_user(matches[0]):
+        return matches[0]
+
+    if (
+        settings.ADMIN_RECOVERY_USERNAME.strip().casefold()
+        != address.casefold()
+    ):
         return None
-    user = matches[0]
-    if user.get_username() != username or not user.has_usable_password():
-        return None
-    return user
+
+    email_field = User.get_email_field_name()
+    email_matches = list(
+        User._default_manager.filter(**{f"{email_field}__iexact": address})[:2]
+    )
+    if len(email_matches) == 1 and is_authorized_recovery_user(
+        email_matches[0]
+    ):
+        return email_matches[0]
+    return None
 
 
 def _authorized_user(user):
-    address = settings.ADMIN_RECOVERY_EMAIL.strip()
-    username = settings.ADMIN_RECOVERY_USERNAME.strip()
-    return bool(
-        address
-        and username
-        and user.is_active
-        and user.is_staff
-        and user.is_superuser
-        and user.has_usable_password()
-        and user.get_username() == username
-    )
+    return is_authorized_recovery_user(user)
 
 
 def _email_is_ready():

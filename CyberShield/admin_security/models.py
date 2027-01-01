@@ -4,6 +4,8 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from .founder_identity import is_authorized_recovery_user
+
 
 class AdminRecoveryEmail(models.Model):
     user = models.OneToOneField(
@@ -17,15 +19,9 @@ class AdminRecoveryEmail(models.Model):
 
     def is_verified_for(self, user):
         configured_email = settings.ADMIN_RECOVERY_EMAIL.strip()
-        configured_username = settings.ADMIN_RECOVERY_USERNAME.strip()
         return bool(
             self.user_id == user.pk
-            and configured_username
-            and user.get_username() == configured_username
-            and user.is_active
-            and user.is_staff
-            and user.is_superuser
-            and user.has_usable_password()
+            and is_authorized_recovery_user(user)
             and self.otp_verified_at
             and self.email
             and configured_email

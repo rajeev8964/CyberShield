@@ -261,6 +261,7 @@ class FounderSuperuserProvisioningTests(TestCase):
     EMAIL_SENDER_CONFIGURED=True,
     DEFAULT_FROM_EMAIL="onboarding@resend.dev",
     ADMIN_RECOVERY_EMAIL="recovery@example.test",
+    RESEND_TEST_RECIPIENT="recovery@example.test",
     ADMIN_RECOVERY_USERNAME="rriscrazy@gmail",
     OTP_HASH_SECRET="otp-test-secret-with-at-least-thirty-two-bytes",
     OTP_EXPIRY_SECONDS=300,
@@ -276,7 +277,7 @@ class AdminOtpPasswordRecoveryTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_superuser(
             username="rriscrazy@gmail",
-            email="owner@example.test",
+            email="recovery@example.test",
             first_name="Rajeev",
             last_name="Rathour",
             password=self.CURRENT_PASSWORD,
@@ -340,6 +341,41 @@ class AdminOtpPasswordRecoveryTests(TestCase):
             response = self.client.get(reverse("admin_password_recovery"))
 
         self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Send OTP")
+        self.assertContains(response, "authorized admin account")
+
+    def test_canonical_username_alias_resolves_unique_authorized_email_account(self):
+        with override_settings(
+            ADMIN_RECOVERY_USERNAME=settings.ADMIN_RECOVERY_EMAIL
+        ):
+            response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertContains(response, "Send OTP")
+        self.send_code()
+        self.assertEqual(mail.outbox[0].to, [settings.ADMIN_RECOVERY_EMAIL])
+
+    def test_duplicate_accounts_for_recovery_email_are_rejected(self):
+        get_user_model().objects.create_superuser(
+            username="duplicate-recovery-admin",
+            email=settings.ADMIN_RECOVERY_EMAIL,
+            password="Duplicate-Admin-Password-684!",
+        )
+        with override_settings(
+            ADMIN_RECOVERY_USERNAME=settings.ADMIN_RECOVERY_EMAIL
+        ):
+            response = self.client.get(reverse("admin_password_recovery"))
+
+        self.assertNotContains(response, "Send OTP")
+        self.assertContains(response, "authorized admin account")
+
+    def test_admin_without_configured_recovery_email_is_rejected(self):
+        self.owner.email = "different-address@example.test"
+        self.owner.save(update_fields=["email"])
+        with override_settings(
+            ADMIN_RECOVERY_USERNAME=settings.ADMIN_RECOVERY_EMAIL
+        ):
+            response = self.client.get(reverse("admin_password_recovery"))
+
         self.assertNotContains(response, "Send OTP")
         self.assertContains(response, "authorized admin account")
 
@@ -1065,6 +1101,32 @@ class AdminAuthenticationTests(TestCase):
         DEFAULT_FROM_EMAIL="Cyber Shield <admin@localhost>",
     )
     def test_resend_requires_an_explicit_sender_address(self):
+        self.assertEqual(email_delivery_state(), "pending")
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="test-resend-key",
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <onboarding@resend.dev>",
+        ADMIN_RECOVERY_EMAIL="owner@example.test",
+        RESEND_TEST_RECIPIENT="",
+    )
+    def test_resend_test_sender_requires_explicit_recipient_authorization(self):
+        self.assertEqual(email_delivery_state(), "pending")
+
+        with override_settings(RESEND_TEST_RECIPIENT="owner@example.test"):
+            self.assertEqual(email_delivery_state(), "configured")
+
+        with override_settings(RESEND_TEST_RECIPIENT="other@example.test"):
+            self.assertEqual(email_delivery_state(), "pending")
+
+    @override_settings(
+        EMAIL_BACKEND="admin_security.email_backend.ResendEmailBackend",
+        RESEND_API_KEY="invalid key with whitespace",
+        EMAIL_SENDER_CONFIGURED=True,
+        DEFAULT_FROM_EMAIL="Cyber Shield <security@cybershield.test>",
+    )
+    def test_resend_api_key_must_be_safe_for_authorization_header(self):
         self.assertEqual(email_delivery_state(), "pending")
 
     @override_settings(
