@@ -2,6 +2,7 @@ import os
 import secrets
 from email.utils import formataddr
 from pathlib import Path
+from urllib.parse import urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -43,11 +44,32 @@ cloudinary_configured = bool(
         and os.environ.get("CLOUDINARY_API_SECRET", "").strip()
     )
 )
-aws_configured = bool(
-    os.environ.get("AWS_STORAGE_BUCKET_NAME", "").strip()
-    and os.environ.get("AWS_ACCESS_KEY_ID", "").strip()
-    and os.environ.get("AWS_SECRET_ACCESS_KEY", "").strip()
-)
+
+
+def _s3_storage_is_configured(environment):
+    if not all(
+        environment.get(key, "").strip()
+        for key in (
+            "AWS_STORAGE_BUCKET_NAME",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+        )
+    ):
+        return False
+
+    endpoint = environment.get("AWS_S3_ENDPOINT_URL", "").strip()
+    if not endpoint:
+        return True
+
+    parsed_endpoint = urlparse(endpoint)
+    return bool(
+        environment.get("AWS_S3_REGION_NAME", "").strip()
+        and parsed_endpoint.scheme == "https"
+        and parsed_endpoint.netloc
+    )
+
+
+aws_configured = _s3_storage_is_configured(os.environ)
 PROFILE_PHOTO_STORAGE_CONFIGURED = bool(
     DEBUG or persistent_data_dir or private_file_root or cloudinary_configured or aws_configured
 )
@@ -79,6 +101,13 @@ if CALLING_ASSIGNMENT_MAX_FILE_BYTES < 1 or CALLING_ASSIGNMENT_MAX_TOTAL_BYTES <
     raise ImproperlyConfigured("Calling assignment upload limits must be positive byte counts.")
 CALLING_ASSIGNMENT_STORAGE_CONFIGURED = bool(
     DEBUG or persistent_data_dir or private_file_root or aws_configured
+)
+CALLING_ASSIGNMENT_STORAGE_ERROR = (
+    "Private persistent document storage is not configured. For Cloudflare R2, set "
+    "AWS_STORAGE_BUCKET_NAME, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, "
+    "AWS_S3_ENDPOINT_URL, and AWS_S3_REGION_NAME=auto in Render Environment; "
+    "or use complete AWS S3 credentials or an attached, verified persistent disk. "
+    "The /tmp data directory is not persistent."
 )
 
 if not SECRET_KEY and DEBUG:

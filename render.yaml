@@ -64,7 +64,7 @@ services:
       - key: AWS_S3_REGION_NAME
         sync: false
       - key: AWS_S3_ENDPOINT_URL
-        value: ""
+        sync: false
       - key: CALLING_ASSIGNMENT_MAX_FILE_BYTES
         value: "20971520"
       - key: CALLING_ASSIGNMENT_MAX_TOTAL_BYTES

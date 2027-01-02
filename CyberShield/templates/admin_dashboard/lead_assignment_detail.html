@@ -17,6 +17,7 @@
         {% if document.extension == "pdf" %}<a class="button" target="_blank" rel="noopener" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}?preview=1">Open PDF preview</a>{% endif %}
         <a class="button" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}">Download</a>
         {% if document.extension == "xlsx" or document.extension == "csv" %}<a class="button button-primary" href="{% url 'dashboard:calling-assignment-document-import' document.pk %}">Preview / map / import leads</a>{% endif %}
+        <form method="post" enctype="multipart/form-data" onsubmit="return confirm('Replace this original source file? Replacement is disabled after lead import.');">{% csrf_token %}<input type="hidden" name="action" value="replace_document"><input type="hidden" name="document" value="{{ document.pk }}"><input type="hidden" name="confirm_replace_document" value="{{ document.pk }}"><label for="replacement-file-{{ document.pk }}">Replace source file</label><input id="replacement-file-{{ document.pk }}" type="file" name="replacement_file" accept=".pdf,.xlsx,.csv" required><button class="button" type="submit">Replace document</button></form>
         <form method="post" onsubmit="return confirm('Delete this source file? This cannot be undone.');">{% csrf_token %}<input type="hidden" name="action" value="delete_document"><input type="hidden" name="document" value="{{ document.pk }}"><input type="hidden" name="confirm_document" value="{{ document.pk }}"><button class="button" type="submit">Delete document</button></form>
     </article>
     {% empty %}<p>No documents attached.</p>{% endfor %}
@@ -24,9 +25,12 @@
     <form method="post" onsubmit="return confirm('Reassign only leads without call history to the selected employee?');">{% csrf_token %}<input type="hidden" name="action" value="reassign_pending"><label for="reassign-employee">Employee</label><select id="reassign-employee" name="employee" required>{% for person in employees %}<option value="{{ person.pk }}">{{ person.employee_id }} · {{ person.name }}</option>{% endfor %}</select><button class="button" type="submit">Reassign pending leads</button></form>
     <div class="inline-actions">
         <form method="post" onsubmit="return confirm('Revoke this assignment and remove access to pending leads/documents?');">{% csrf_token %}<input type="hidden" name="action" value="revoke"><button class="button" type="submit">Revoke assignment</button></form>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="archive"><button class="button" type="submit">Archive assignment</button></form>
+        <form method="post" onsubmit="return confirm('Archive this assignment and revoke employee access to its documents?');">{% csrf_token %}<input type="hidden" name="action" value="archive"><button class="button" type="submit">Archive assignment</button></form>
         <form method="post" onsubmit="return confirm('Mark this assignment complete?');">{% csrf_token %}<input type="hidden" name="action" value="complete"><button class="button" type="submit">Mark complete</button></form>
     </div>
+    <h3>Delete empty assignment</h3>
+    <p>Permanent deletion is available only when this assignment has no imported leads, client requests, or attached documents. Delete documents individually first; assignment history is retained when leads have been imported.</p>
+    <form method="post" onsubmit="return confirm('Permanently delete this assignment? This cannot be undone.');">{% csrf_token %}<input type="hidden" name="action" value="delete_assignment"><label for="confirm-delete-assignment">Type assignment ID {{ assignment.pk }} to confirm</label><input id="confirm-delete-assignment" name="confirm_delete_assignment" required pattern="{{ assignment.pk }}" title="Enter the exact assignment ID"><button class="button" type="submit">Permanently delete assignment</button></form>
 </section>
 <section class="content-panel">
     <h3>Imported lead activity</h3>

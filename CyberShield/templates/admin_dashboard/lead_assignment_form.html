@@ -39,9 +39,58 @@
             }
         });
     }
-    form?.addEventListener("submit", () => {
+    form?.addEventListener("submit", event => {
+        const request = new XMLHttpRequest();
+        if (!request.upload) {
+            if (status) status.textContent = "Uploading documents securely…";
+            if (progress) progress.hidden = false;
+            return;
+        }
+
+        event.preventDefault();
+        const submitButton = form.querySelector('button[type="submit"]');
+        if (submitButton) submitButton.disabled = true;
+        if (progress) {
+            progress.hidden = false;
+            progress.max = 100;
+            progress.value = 0;
+        }
         if (status) status.textContent = "Uploading documents securely…";
-        if (progress) progress.hidden = false;
+
+        request.open(form.method || "POST", form.action || window.location.href);
+        request.upload.addEventListener("progress", uploadEvent => {
+            if (!uploadEvent.lengthComputable) return;
+            const percent = Math.round((uploadEvent.loaded / uploadEvent.total) * 100);
+            if (progress) progress.value = percent;
+            if (status) status.textContent = `Uploading documents securely… ${percent}%`;
+        });
+        request.addEventListener("load", () => {
+            if (request.status >= 200 && request.status < 400) {
+                if (request.responseURL && request.responseURL !== window.location.href) {
+                    window.history.replaceState(null, "", request.responseURL);
+                }
+                document.open();
+                document.write(request.responseText);
+                document.close();
+                return;
+            }
+            if (status) {
+                status.textContent = `Upload failed (HTTP ${request.status}). Check the file and try again.`;
+            }
+            if (progress) progress.hidden = true;
+            if (submitButton) submitButton.disabled = false;
+        });
+        request.addEventListener("error", () => {
+            if (status) status.textContent = "Upload failed because the connection was interrupted. Try again.";
+            if (progress) progress.hidden = true;
+            if (submitButton) submitButton.disabled = false;
+        });
+        request.addEventListener("abort", () => {
+            if (status) status.textContent = "Upload cancelled.";
+            if (progress) progress.hidden = true;
+            if (submitButton) submitButton.disabled = false;
+        });
+        request.send(new FormData(form));
     });
     input?.addEventListener("change", () => {
         if (status) status.textContent = input.files.length + " document(s) selected.";

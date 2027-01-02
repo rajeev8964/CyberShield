@@ -487,6 +487,115 @@ class CallingExecutiveCRMTests(TestCase):
         self.assertContains(response, "Upload a valid PDF")
         self.assertFalse(LeadAssignmentBatch.objects.filter(title="Invalid upload").exists())
 
+    def test_admin_can_replace_source_only_before_leads_are_imported(self):
+        self.client.force_login(self.admin)
+        assignment = LeadAssignmentBatch.objects.create(
+            employee=self.employee,
+            title="Replace source",
+        )
+        document = LeadAssignmentDocument(
+            assignment=assignment,
+            original_filename="original.csv",
+            uploaded_by=self.admin,
+        )
+        document.file.save(
+            "original.csv",
+            SimpleUploadedFile("original.csv", b"Client,Phone\nAsha,9876543210\n"),
+            save=True,
+        )
+        old_storage = document.file.storage
+        old_name = document.file.name
+        detail_url = reverse("dashboard:calling-assignment-detail", args=(assignment.pk,))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                detail_url,
+                {
+                    "action": "replace_document",
+                    "document": document.pk,
+                    "confirm_replace_document": document.pk,
+                    "replacement_file": SimpleUploadedFile(
+                        "replacement.csv",
+                        b"Client,Phone\nRiya,9876543211\n",
+                        content_type="text/csv",
+                    ),
+                },
+            )
+        self.assertEqual(response.status_code, 302)
+        document.refresh_from_db()
+        self.assertEqual(document.original_filename, "replacement.csv")
+        self.assertTrue(document.file.storage.exists(document.file.name))
+        self.assertFalse(old_storage.exists(old_name))
+
+        lead = self.lead
+        lead.assignment = assignment
+        lead.save(update_fields=["assignment"])
+        response = self.client.post(
+            detail_url,
+            {
+                "action": "replace_document",
+                "document": document.pk,
+                "confirm_replace_document": document.pk,
+                "replacement_file": SimpleUploadedFile(
+                    "blocked.csv",
+                    b"Client,Phone\nMina,9876543212\n",
+                    content_type="text/csv",
+                ),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        document.refresh_from_db()
+        self.assertEqual(document.original_filename, "replacement.csv")
+
+    def test_assignment_deletion_requires_no_history_or_documents(self):
+        self.client.force_login(self.admin)
+        assignment = LeadAssignmentBatch.objects.create(
+            employee=self.employee,
+            title="Delete eligible assignment",
+        )
+        document = LeadAssignmentDocument(
+            assignment=assignment,
+            original_filename="source.csv",
+            uploaded_by=self.admin,
+        )
+        document.file.save(
+            "source.csv",
+            SimpleUploadedFile("source.csv", b"Client,Phone\nAsha,9876543210\n"),
+            save=True,
+        )
+        detail_url = reverse("dashboard:calling-assignment-detail", args=(assignment.pk,))
+
+        blocked = self.client.post(
+            detail_url,
+            {
+                "action": "delete_assignment",
+                "confirm_delete_assignment": assignment.pk,
+            },
+        )
+        self.assertEqual(blocked.status_code, 302)
+        self.assertTrue(LeadAssignmentBatch.objects.filter(pk=assignment.pk).exists())
+
+        deleted_document = self.client.post(
+            detail_url,
+            {
+                "action": "delete_document",
+                "document": document.pk,
+                "confirm_document": document.pk,
+            },
+        )
+        self.assertEqual(deleted_document.status_code, 302)
+        self.assertFalse(LeadAssignmentDocument.objects.filter(pk=document.pk).exists())
+
+        deleted_assignment = self.client.post(
+            detail_url,
+            {
+                "action": "delete_assignment",
+                "confirm_delete_assignment": assignment.pk,
+            },
+        )
+        self.assertEqual(deleted_assignment.status_code, 302)
+        self.assertFalse(LeadAssignmentBatch.objects.filter(pk=assignment.pk).exists())
+
     def test_password_recovery_is_generic_and_token_link_sets_a_new_password(self):
         unknown = self.client.post(
             reverse("crm:forgot-password"),

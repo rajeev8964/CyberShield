@@ -23,7 +23,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import BadHeaderError
 from smtplib import SMTPException
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1424,7 +1424,7 @@ def lead_assignment_create(request, employee_id=None):
     if not settings.CALLING_ASSIGNMENT_STORAGE_CONFIGURED:
         messages.error(
             request,
-            "Private persistent document storage is not configured. Configure an approved S3-compatible bucket or persistent disk before uploading.",
+            settings.CALLING_ASSIGNMENT_STORAGE_ERROR,
         )
         return redirect("dashboard:calling-executives")
     form = LeadAssignmentBatchForm(
@@ -1534,7 +1534,7 @@ def lead_assignment_detail(request, pk):
             upload = request.FILES.get("file")
             try:
                 if not settings.CALLING_ASSIGNMENT_STORAGE_CONFIGURED:
-                    raise ValidationError("Persistent private storage is not configured.")
+                    raise ValidationError(settings.CALLING_ASSIGNMENT_STORAGE_ERROR)
                 if not upload:
                     raise ValidationError("Choose a PDF, Excel, or CSV document.")
                 if assignment.status != LeadAssignmentBatch.Status.ACTIVE:
@@ -1564,6 +1564,73 @@ def lead_assignment_detail(request, pk):
                 ip_address=request.META.get("REMOTE_ADDR") or None,
             )
             messages.success(request, "Document added to the assignment.")
+            return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action == "replace_document":
+            document = get_object_or_404(
+                assignment.documents,
+                pk=request.POST.get("document"),
+            )
+            upload = request.FILES.get("replacement_file")
+            if request.POST.get("confirm_replace_document") != str(document.pk):
+                messages.error(request, "Document replacement was not confirmed.")
+            elif not settings.CALLING_ASSIGNMENT_STORAGE_CONFIGURED:
+                messages.error(request, settings.CALLING_ASSIGNMENT_STORAGE_ERROR)
+            elif assignment.status != LeadAssignmentBatch.Status.ACTIVE:
+                messages.error(request, "Documents can only be replaced on active assignments.")
+            elif assignment.leads.exists():
+                messages.error(
+                    request,
+                    "Keep source files unchanged after leads have been imported.",
+                )
+            elif not upload:
+                messages.error(request, "Choose a replacement PDF, Excel, or CSV document.")
+            else:
+                from .models import validate_assignment_document
+
+                try:
+                    validate_assignment_document(upload)
+                except ValidationError as error:
+                    messages.error(request, "; ".join(error.messages))
+                else:
+                    original_filename = (
+                        upload.name.replace("\\", "/").rsplit("/", 1)[-1][:255]
+                    )
+                    old_storage = document.file.storage
+                    old_name = document.file.name
+                    new_name = None
+                    try:
+                        with transaction.atomic():
+                            document.file.save(original_filename, upload, save=False)
+                            new_name = document.file.name
+                            document.original_filename = original_filename
+                            document.uploaded_by = request.user
+                            document.save(
+                                update_fields=[
+                                    "file",
+                                    "original_filename",
+                                    "uploaded_by",
+                                ]
+                            )
+                            ExecutiveNotification.objects.create(
+                                employee=assignment.employee,
+                                title="Assignment document replaced",
+                                message=f"A document in “{assignment.title}” was replaced.",
+                            )
+                            AdminActivity.objects.create(
+                                user=request.user.get_username(),
+                                action="lead_assignment_document_replaced",
+                                object_type=LeadAssignmentDocument._meta.label,
+                                object_id=str(document.pk),
+                                ip_address=request.META.get("REMOTE_ADDR") or None,
+                            )
+                            transaction.on_commit(
+                                lambda storage=old_storage, name=old_name: storage.delete(name)
+                            )
+                    except DatabaseError:
+                        if new_name:
+                            document.file.storage.delete(new_name)
+                        raise
+                    messages.success(request, "Assignment document replaced.")
             return redirect("dashboard:calling-assignment-detail", pk=pk)
         elif action in ("revoke", "archive", "complete"):
             if action == "complete" and assignment.leads.filter(
@@ -1632,17 +1699,52 @@ def lead_assignment_detail(request, pk):
                     "Keep source files while imported lead history is associated with this assignment.",
                 )
             else:
-                document.file.delete(save=False)
-                document.delete()
-                AdminActivity.objects.create(
-                    user=request.user.get_username(),
-                    action="lead_assignment_document_deleted",
-                    object_type=LeadAssignmentDocument._meta.label,
-                    object_id=str(document.pk),
-                    ip_address=request.META.get("REMOTE_ADDR") or None,
-                )
+                file_storage = document.file.storage
+                file_name = document.file.name
+                with transaction.atomic():
+                    document.delete()
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="lead_assignment_document_deleted",
+                        object_type=LeadAssignmentDocument._meta.label,
+                        object_id=str(document.pk),
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+                    if file_name:
+                        transaction.on_commit(
+                            lambda storage=file_storage, name=file_name: storage.delete(name)
+                        )
                 messages.success(request, "Assignment document deleted.")
             return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action == "delete_assignment":
+            if request.POST.get("confirm_delete_assignment") != str(assignment.pk):
+                messages.error(request, "Assignment deletion was not confirmed.")
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+            elif assignment.leads.exists() or assignment.interested_requests.exists():
+                messages.error(
+                    request,
+                    "Assignments with imported leads or client requests cannot be permanently deleted.",
+                )
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+            elif assignment.documents.exists():
+                messages.error(
+                    request,
+                    "Delete the assignment documents individually before deleting this assignment.",
+                )
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+            else:
+                assignment_id = assignment.pk
+                with transaction.atomic():
+                    assignment.delete()
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="lead_assignment_deleted",
+                        object_type=LeadAssignmentBatch._meta.label,
+                        object_id=str(assignment_id),
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+                messages.success(request, "Empty assignment deleted.")
+                return redirect("dashboard:calling-assignments")
     leads = assignment.leads.select_related("assigned_employee").prefetch_related("calls")
     return render(
         request,
