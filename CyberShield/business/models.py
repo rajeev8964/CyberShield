@@ -25,11 +25,13 @@ private_storage = PrivateFileStorage()
 @deconstructible
 class PrivateAssignmentStorage(Storage):
     def __init__(self):
-        if settings.DEBUG or getattr(settings, "CYBERSHIELD_PERSISTENT_DATA_DIR", "") or getattr(
-            settings, "CYBERSHIELD_PRIVATE_FILE_ROOT", ""
+        if settings.DEBUG or getattr(
+            settings,
+            "CYBERSHIELD_PERSISTENT_STORAGE_CONFIGURED",
+            False,
         ):
             self.backend = private_storage
-        elif getattr(settings, "AWS_STORAGE_BUCKET_NAME", ""):
+        elif getattr(settings, "AWS_S3_STORAGE_CONFIGURED", False):
             from storages.backends.s3 import S3Storage
 
             self.backend = S3Storage()
@@ -81,7 +83,7 @@ class ProfilePhotoStorage(FileSystemStorage):
                 return MediaCloudinaryStorage()
             except ImportError:
                 pass
-        if aws_bucket:
+        if aws_bucket and getattr(settings, "AWS_S3_STORAGE_CONFIGURED", False):
             try:
                 from storages.backends.s3 import S3Storage
 

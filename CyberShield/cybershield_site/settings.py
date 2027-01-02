@@ -1,5 +1,6 @@
 import os
 import secrets
+import tempfile
 from email.utils import formataddr
 from pathlib import Path
 from urllib.parse import urlparse
@@ -19,6 +20,28 @@ persistent_data_dir = os.environ.get("CYBERSHIELD_PERSISTENT_DATA_DIR", "").stri
 private_file_root = os.environ.get("CYBERSHIELD_PRIVATE_FILE_ROOT", "").strip()
 CYBERSHIELD_PERSISTENT_DATA_DIR = persistent_data_dir
 CYBERSHIELD_PRIVATE_FILE_ROOT = private_file_root
+
+
+def _is_persistent_file_root(value):
+    if not value:
+        return False
+    candidate = Path(value).resolve()
+    temporary_roots = {
+        Path(tempfile.gettempdir()).resolve(),
+        Path("/tmp").resolve(),
+        Path("/var/tmp").resolve(),
+        Path("/dev/shm").resolve(),
+    }
+    return not any(
+        candidate == root or root in candidate.parents
+        for root in temporary_roots
+    )
+
+
+CYBERSHIELD_PERSISTENT_STORAGE_CONFIGURED = any(
+    _is_persistent_file_root(path)
+    for path in (persistent_data_dir, private_file_root)
+)
 data_dir = Path(
     os.environ.get(
         "CYBERSHIELD_DATA_DIR",
@@ -70,8 +93,9 @@ def _s3_storage_is_configured(environment):
 
 
 aws_configured = _s3_storage_is_configured(os.environ)
+AWS_S3_STORAGE_CONFIGURED = aws_configured
 PROFILE_PHOTO_STORAGE_CONFIGURED = bool(
-    DEBUG or persistent_data_dir or private_file_root or cloudinary_configured or aws_configured
+    DEBUG or CYBERSHIELD_PERSISTENT_STORAGE_CONFIGURED or cloudinary_configured or aws_configured
 )
 CLOUDINARY_URL = os.environ.get("CLOUDINARY_URL", "").strip()
 CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
@@ -100,7 +124,7 @@ CALLING_ASSIGNMENT_MAX_TOTAL_BYTES = int(
 if CALLING_ASSIGNMENT_MAX_FILE_BYTES < 1 or CALLING_ASSIGNMENT_MAX_TOTAL_BYTES < 1:
     raise ImproperlyConfigured("Calling assignment upload limits must be positive byte counts.")
 CALLING_ASSIGNMENT_STORAGE_CONFIGURED = bool(
-    DEBUG or persistent_data_dir or private_file_root or aws_configured
+    DEBUG or CYBERSHIELD_PERSISTENT_STORAGE_CONFIGURED or aws_configured
 )
 CALLING_ASSIGNMENT_STORAGE_ERROR = (
     "Private persistent document storage is not configured. For Cloudflare R2, set "

@@ -14,8 +14,8 @@
         <dt>Joining date</dt><dd>{{ employee.joined_at|default:"—" }}</dd>
         <dt>Account status</dt><dd>{{ employee.get_status_display }}</dd>
     </dl>
-    {% if employee.profile_picture %}
     <img class="profile-photo" src="{% url 'crm:profile-photo' %}" alt="Your profile photo">
+    {% if employee.profile_picture %}
     <form method="post">
         {% csrf_token %}
         <button class="secondary-button" type="submit" name="remove_photo" value="1" onclick="return confirm('Remove your profile photo?');">Remove photo</button>
@@ -28,6 +28,7 @@
             {% if field.help_text %}<small class="help-text">{{ field.help_text }}</small>{% endif %}
             {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
         {% endfor %}
+            <small class="help-text">If your existing photo is missing, upload it again. Profile photographs are only saved when persistent storage is configured.</small>
         {% for error in profile_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         <button class="primary-button" type="submit">Save profile</button>
     </form>

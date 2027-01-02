@@ -72,6 +72,10 @@ class ExecutiveForm(forms.ModelForm):
 
     def clean_profile_picture(self):
         image = self.cleaned_data.get("profile_picture")
+        if image and not settings.PROFILE_PHOTO_STORAGE_CONFIGURED:
+            raise forms.ValidationError(
+                "Profile photo upload is unavailable until persistent private storage is configured."
+            )
         return image
 
 class ExecutiveCreateForm(forms.Form):
@@ -136,6 +140,10 @@ class ExecutiveProfileForm(forms.ModelForm):
 
     def clean_profile_picture(self):
         image = self.cleaned_data.get("profile_picture")
+        if image and not settings.PROFILE_PHOTO_STORAGE_CONFIGURED:
+            raise forms.ValidationError(
+                "Profile photo upload is unavailable until persistent private storage is configured."
+            )
         return image
 
     def clean_phone(self):

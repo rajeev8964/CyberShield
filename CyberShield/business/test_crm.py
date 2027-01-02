@@ -1517,6 +1517,57 @@ class CallingExecutiveCRMTests(TestCase):
         )
         self.employee.profile_picture.delete(save=False)
 
+    def test_missing_profile_photos_use_authorized_fallback_avatar(self):
+        staff_photo_url = reverse("crm:profile-photo")
+        admin_photo_url = reverse(
+            "dashboard:calling-executive-photo",
+            args=(self.employee.pk,),
+        )
+
+        self.client.force_login(self.executive_user)
+        response = self.client.get(staff_photo_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
+        self.assertIn(b"Default employee avatar", response.content)
+
+        self.employee.profile_picture.name = "profiles/missing-profile.upload"
+        self.employee.save(update_fields=["profile_picture"])
+        response = self.client.get(staff_photo_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Default employee avatar", response.content)
+
+        self.client.force_login(self.admin)
+        response = self.client.get(admin_photo_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Default employee avatar", response.content)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(admin_photo_url).status_code, 302)
+
+    @override_settings(PROFILE_PHOTO_STORAGE_CONFIGURED=False)
+    def test_profile_photo_upload_is_rejected_without_persistent_storage(self):
+        self.client.force_login(self.executive_user)
+        response = self.client.post(
+            reverse("crm:profile"),
+            {
+                "name": self.employee.name,
+                "email": self.employee.email,
+                "phone": self.employee.phone,
+                "alternate_phone": "",
+                "date_of_birth": "1995-04-15",
+                "address": "10 Example Street",
+                "city": "Gwalior",
+                "state": "Madhya Pradesh",
+                "postal_code": "474001",
+                "emergency_contact": "",
+                "profile_picture": self.valid_png(),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "persistent private storage is configured")
+        self.employee.refresh_from_db()
+        self.assertFalse(self.employee.profile_picture)
+
     def test_founder_can_create_project_from_project_add_route_without_server_error(self):
         client = Client.objects.create(
             name="Project Route Client",

@@ -932,12 +932,26 @@ def staff_settings(request):
     return redirect("crm:profile")
 
 
-@_executive_page
-def staff_profile_photo(request):
-    employee = request.crm_employee
+def _default_employee_photo_response():
+    fallback_path = settings.BASE_DIR / "static" / "crm" / "default-avatar.svg"
+    response = HttpResponse(fallback_path.read_bytes(), content_type="image/svg+xml")
+    response["Content-Disposition"] = "inline"
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _employee_photo_response(employee):
     if not employee.profile_picture:
-        raise Http404
-    image = employee.profile_picture.open("rb")
+        return _default_employee_photo_response()
+
+    photo = employee.profile_picture
+    if not photo.storage.exists(photo.name):
+        return _default_employee_photo_response()
+    try:
+        image = photo.open("rb")
+    except FileNotFoundError:
+        return _default_employee_photo_response()
     header = image.read(12)
     image.seek(0)
     if header.startswith(b"\xff\xd8\xff"):
@@ -950,12 +964,17 @@ def staff_profile_photo(request):
         content_type = "image/webp"
     else:
         image.close()
-        raise Http404
+        return _default_employee_photo_response()
     response = FileResponse(image, content_type=content_type)
     response["Content-Disposition"] = "inline"
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@_executive_page
+def staff_profile_photo(request):
+    return _employee_photo_response(request.crm_employee)
 
 
 @_executive_page
@@ -2262,27 +2281,7 @@ def executive_photo(request, pk):
         pk=pk,
         role=Employee.Role.CALLING_EXECUTIVE,
     )
-    if not employee.profile_picture:
-        raise Http404
-    image = employee.profile_picture.open("rb")
-    header = image.read(12)
-    image.seek(0)
-    if header.startswith(b"\xff\xd8\xff"):
-        content_type = "image/jpeg"
-    elif header.startswith(b"\x89PNG\r\n\x1a\n"):
-        content_type = "image/png"
-    elif header.startswith((b"GIF87a", b"GIF89a")):
-        content_type = "image/gif"
-    elif header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-        content_type = "image/webp"
-    else:
-        image.close()
-        raise Http404
-    response = FileResponse(image, content_type=content_type)
-    response["Content-Disposition"] = "inline"
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+    return _employee_photo_response(employee)
 
 
 def _read_lead_file(upload, worksheet_name=None, max_bytes=MAX_IMPORT_BYTES):
