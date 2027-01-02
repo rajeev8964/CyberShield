@@ -1,13 +1,21 @@
 {% extends "crm/base.html" %}
 {% block title %}My clients{% endblock %}
-{% block heading %}Interested client requests{% endblock %}
+{% block heading %}My clients and project requests{% endblock %}
 {% block content %}
 <section class="panel">
-    <p class="eyebrow">ADMIN-REVIEWED REQUESTS</p>
+    <p class="eyebrow">SHARED CLIENT RECORDS · REQUIREMENTS REVIEW</p>
     {% if requests %}
-    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Service</th><th>Submitted</th><th>Status</th><th>Project</th></tr></thead><tbody>
-    {% for item in requests %}<tr><td>{{ item.client_name }}<small>{{ item.business_name|default:"" }} · {{ item.contact_number }}</small></td><td>{{ item.service }}</td><td>{{ item.created_at|date:"Y-m-d H:i T" }}</td><td>{{ item.get_status_display }}</td><td>{% if item.project %}{{ item.project.project_code }} · {{ item.project.get_status_display }}{% else %}Awaiting review{% endif %}</td></tr>{% endfor %}
+    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Service and requirements</th><th>Submitted</th><th>Client / review status</th><th>Project</th><th></th></tr></thead><tbody>
+    {% for item in requests %}<tr>
+        <td><strong>{{ item.client.name|default:item.client_name }}</strong><small>{% if item.client %}{{ item.client.client_id }} · {% endif %}{{ item.client.company|default:item.business_name }} · {{ item.client.phone|default:item.contact_number }}{% if item.client.email or item.email %} · {{ item.client.email|default:item.email }}{% endif %}</small></td>
+        <td>{{ item.service }}<small>{{ item.project_requirements|truncatechars:180 }}</small>{% if item.additional_notes %}<small>Employee remarks: {{ item.additional_notes|truncatechars:100 }}</small>{% endif %}</td>
+        <td>{{ item.created_at|date:"Y-m-d H:i T" }}</td>
+        <td>{% if item.client %}{{ item.client.get_status_display }} · {{ item.client.get_approval_status_display }}{% else %}{{ item.get_status_display }}{% endif %}<small>Request: {{ item.get_status_display }}</small></td>
+        <td>{% if item.project %}{{ item.project.project_code }} · {{ item.project.get_status_display }}{% else %}Awaiting review{% endif %}</td>
+        <td>{% if item.client and item.client.created_by_employee_id == employee.pk and item.client.status != "archived" %}<a class="text-link" href="{% url 'crm:client-edit' item.client.pk %}">Edit client details</a>{% endif %}</td>
+    </tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<div class="empty-state"><h2>No client requests yet</h2><p>Submit requirements from an interested assigned lead.</p></div>{% endif %}
+    {% else %}<div class="empty-state"><h2>No client records yet</h2><p>Submit requirements from an interested assigned lead. The client record is shared with the Admin Portal immediately.</p></div>{% endif %}
+    {% if requests.has_other_pages %}<nav class="crm-pagination"><span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>{% if requests.has_previous %}<a href="?page={{ requests.previous_page_number }}">Previous</a>{% endif %}{% if requests.has_next %}<a href="?page={{ requests.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
 {% endblock %}

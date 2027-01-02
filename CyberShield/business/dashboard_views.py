@@ -32,6 +32,7 @@ from .models import (
     Employee,
     EmployeeTask,
     Enquiry,
+    ExecutiveNotification,
     Expense,
     Invoice,
     Payment,
@@ -565,6 +566,17 @@ def client_form(request, pk=None):
     forbidden = _forbidden_if_missing(request, permission)
     if forbidden:
         return forbidden
+    if (
+        client
+        and (client.source == Client.Source.CALLING_EXECUTIVE or client.calling_requests.exists())
+        and (
+            request.user.is_superuser
+            or (
+                request.user.has_perm("business.add_employee")
+                and request.user.has_perm("business.change_employee")
+            )
+        )):
+        return redirect("dashboard:calling-client-detail", pk=client.pk)
     if client and request.method == "GET":
         AdminActivity.objects.create(
             user=request.user.get_username(),
@@ -576,14 +588,37 @@ def client_form(request, pk=None):
     if request.method == "POST":
         form = ClientDashboardForm(request.POST, instance=client)
         if form.is_valid():
-            client = form.save()
-            AdminActivity.objects.create(
-                user=request.user.get_username(),
-                action="client_updated" if pk else "client_created",
-                object_type=Client._meta.label,
-                object_id=str(client.pk),
-                ip_address=request.META.get("REMOTE_ADDR") or None,
-            )
+            previous_status = client.status if client else None
+            with transaction.atomic():
+                client = form.save(commit=False)
+                if (
+                    previous_status != Client.Status.ARCHIVED
+                    and client.status == Client.Status.ARCHIVED
+                ):
+                    client.status_before_archive = previous_status or Client.Status.PROSPECT
+                elif (
+                    previous_status == Client.Status.ARCHIVED
+                    and client.status != Client.Status.ARCHIVED
+                ):
+                    client.status_before_archive = ""
+                client.save()
+                client.sync_calling_records()
+                for employee_id in client.calling_requests.values_list(
+                    "executive_id", flat=True
+                ).distinct():
+                    ExecutiveNotification.objects.create(
+                        employee_id=employee_id,
+                        title="Client information updated",
+                        message=f"Administrator updated shared client record {client.client_id}.",
+                        record_url=reverse("crm:clients"),
+                    )
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="client_updated" if pk else "client_created",
+                    object_type=Client._meta.label,
+                    object_id=str(client.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
             messages.success(request, "Client saved successfully.")
             return redirect("dashboard:client-list")
     else:
@@ -794,6 +829,7 @@ def convert_enquiry_to_project(request, pk):
                 email=enquiry.email,
                 phone=enquiry.phone,
                 status=Client.Status.PROSPECT,
+                source=Client.Source.ENQUIRY,
                 requirements=enquiry.message,
                 history=f"Created from enquiry {enquiry.reference}.",
             )

@@ -258,13 +258,47 @@ class Client(models.Model):
         INACTIVE = "inactive", "Inactive"
         ARCHIVED = "archived", "Archived"
 
+    class Source(models.TextChoices):
+        ADMIN = "admin", "Administrator"
+        ENQUIRY = "enquiry", "Website enquiry"
+        CALLING_EXECUTIVE = "calling_executive", "Calling executive"
+        IMPORT = "import", "Import"
+
+    class ApprovalStatus(models.TextChoices):
+        NOT_REQUIRED = "not_required", "Not required"
+        PENDING = "pending", "Pending review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
     client_id = models.CharField(max_length=30, unique=True, blank=True)
+    created_by_employee = models.ForeignKey(
+        Employee,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_clients",
+    )
+    source = models.CharField(
+        max_length=24,
+        choices=Source.choices,
+        default=Source.ADMIN,
+    )
+    approval_status = models.CharField(
+        max_length=16,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.NOT_REQUIRED,
+    )
     name = models.CharField(max_length=160)
     company = models.CharField(max_length=160, blank=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=32, blank=True)
     address = models.TextField(blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PROSPECT)
+    status_before_archive = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        blank=True,
+    )
     requirements = models.TextField(blank=True)
     history = models.TextField(blank=True)
     notes = models.TextField(blank=True)
@@ -295,6 +329,53 @@ class Client(models.Model):
 
     def __str__(self):
         return self.company or self.name
+
+    def sync_calling_records(self):
+        for request in self.calling_requests.select_related("lead"):
+            request.client_name = self.name
+            request.business_name = self.company
+            request.contact_number = self.phone
+            request.email = self.email
+            request.location = self.address
+            request.save(
+                update_fields=[
+                    "client_name",
+                    "business_name",
+                    "contact_number",
+                    "email",
+                    "location",
+                    "updated_at",
+                ]
+            )
+            request.lead.client_name = self.name
+            request.lead.business_name = self.company
+            request.lead.phone = self.phone
+            request.lead.email = self.email
+            request.lead.location = self.address
+            request.lead.save(
+                update_fields=[
+                    "client_name",
+                    "business_name",
+                    "phone",
+                    "email",
+                    "location",
+                    "updated_at",
+                ]
+            )
+        for enquiry in Enquiry.objects.filter(client=self):
+            enquiry.full_name = self.name[:80]
+            enquiry.email = self.email
+            enquiry.phone = self.phone[:20]
+            enquiry.company = self.company[:120]
+            enquiry.save(
+                update_fields=[
+                    "full_name",
+                    "email",
+                    "phone",
+                    "company",
+                    "updated_at",
+                ]
+            )
 
 
 class ClientFeedback(models.Model):
@@ -1410,6 +1491,7 @@ class ExecutiveNotification(models.Model):
     )
     title = models.CharField(max_length=160)
     message = models.TextField(max_length=1000)
+    record_url = models.CharField(max_length=500, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1426,6 +1508,10 @@ class CallingAdminNotification(models.Model):
         PROFILE_COMPLETED = "profile_completed", "Employee profile completed"
         PASSWORD_CHANGED = "password_changed", "Employee password changed"
         INTERESTED_REQUEST = "interested_request", "Interested client request"
+        STAFF_CLIENT_CREATED = "staff_client_created", "Staff client created"
+        STAFF_CLIENT_UPDATED = "staff_client_updated", "Staff client updated"
+        CLIENT_STATUS_CHANGED = "client_status_changed", "Client status changed"
+        PROJECT_REQUEST = "project_request", "Project approval request"
         ACCOUNT_SECURITY = "account_security", "Employee account security"
         ASSIGNMENT_COMPLETED = "assignment_completed", "Lead assignment completed"
 
@@ -1439,6 +1525,7 @@ class CallingAdminNotification(models.Model):
     kind = models.CharField(max_length=32, choices=Kind.choices)
     title = models.CharField(max_length=160)
     message = models.CharField(max_length=500)
+    record_url = models.CharField(max_length=500, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

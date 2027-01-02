@@ -1,0 +1,50 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading">
+        <div><p class="eyebrow">CALLING CRM · SHARED DATABASE RECORDS</p><h2>Staff-generated clients</h2></div>
+        {% if request.user.is_superuser or perms.business.add_client %}<a class="button" href="{% url 'dashboard:client-add' %}">Add client</a>{% endif %}
+    </div>
+    <form method="get" class="filter-form">
+        <input type="search" name="search" value="{{ search }}" placeholder="Client ID, name, business, email, phone">
+        <select name="employee"><option value="">All employees</option>{% for employee in employees %}<option value="{{ employee.pk }}" {% if employee_filter == employee.pk|stringformat:"s" %}selected{% endif %}>{{ employee.employee_id }} · {{ employee.name }}</option>{% endfor %}</select>
+        <select name="source"><option value="">All sources</option>{% for value,label in source_choices %}<option value="{{ value }}" {% if source_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <select name="status"><option value="">All client statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <select name="approval"><option value="">All review statuses</option>{% for value,label in approval_choices %}<option value="{{ value }}" {% if approval_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <select name="sort" aria-label="Sort client records"><option value="created" {% if sort == "created" %}selected{% endif %}>Newest</option><option value="updated" {% if sort == "updated" %}selected{% endif %}>Recently updated</option><option value="name" {% if sort == "name" %}selected{% endif %}>Name</option><option value="client_id" {% if sort == "client_id" %}selected{% endif %}>Client ID</option><option value="employee" {% if sort == "employee" %}selected{% endif %}>Employee</option><option value="status" {% if sort == "status" %}selected{% endif %}>Status</option></select>
+        <button class="button" type="submit">Filter</button>
+    </form>
+    <p>Changes made here update the same Client record used by the Staff Portal. Approval state is shown separately from client status.</p>
+    <form method="post" action="{% url 'dashboard:calling-clients-bulk' %}">
+        {% csrf_token %}
+        <div class="inline-actions">
+            <select name="action" required aria-label="Bulk client action"><option value="">Choose bulk action</option><option value="archive">Archive selected</option><option value="restore">Restore selected</option><option value="delete">Permanently delete eligible selected</option></select>
+            <label>Type DELETE for permanent deletion <input name="confirm_delete" autocomplete="off"></label>
+            <label><input type="checkbox" name="confirm_consequences"> I understand protected history prevents deletion and related requests are retained.</label>
+            <button class="button" type="submit">Apply to selected</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th><input type="checkbox" aria-label="Select all clients" onclick="document.querySelectorAll('.client-select').forEach(box => box.checked = this.checked)"></th><th>Client</th><th>Contact</th><th>Responsible employee</th><th>Source</th><th>Services / requests</th><th>Status</th><th>Review</th><th>Protected records</th><th>Created / updated</th></tr></thead>
+                <tbody>
+                {% for client in clients %}
+                    <tr>
+                        <td><input class="client-select" type="checkbox" name="selected_clients" value="{{ client.pk }}" aria-label="Select {{ client.client_id }}"></td>
+                        <td><a href="{% url 'dashboard:calling-client-detail' client.pk %}"><strong>{{ client.client_id }}</strong></a><small>{{ client.name }} · {{ client.company|default:"No business name" }}</small></td>
+                        <td>{{ client.phone|default:"—" }}<small>{{ client.email|default:"—" }}</small></td>
+                        <td>{% if client.created_by_employee %}{{ client.created_by_employee.name }}<small>{{ client.created_by_employee.employee_id }}</small>{% else %}Unassigned{% endif %}</td>
+                        <td>{{ client.get_source_display }}</td>
+                        <td>{% for item in client.calling_requests.all %}{{ item.service }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+                        <td>{{ client.get_status_display }}</td>
+                        <td>{{ client.get_approval_status_display }}</td>
+                        <td>{{ client.project_count }} project(s)<small>{{ client.invoice_count }} invoice(s) · blocks permanent deletion</small></td>
+                        <td>{{ client.created_at|date:"Y-m-d" }}<small>Updated {{ client.updated_at|date:"Y-m-d H:i" }}</small></td>
+                    </tr>
+                {% empty %}<tr><td colspan="10" class="empty">No staff-generated client records match these filters.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
+    {% if clients.has_other_pages %}<nav class="crm-pagination"><span>Page {{ clients.number }} of {{ clients.paginator.num_pages }}</span>{% if clients.has_previous %}<a href="?page={{ clients.previous_page_number }}&amp;search={{ search|urlencode }}&amp;employee={{ employee_filter|urlencode }}&amp;source={{ source_filter|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;approval={{ approval_filter|urlencode }}&amp;sort={{ sort|urlencode }}">Previous</a>{% endif %}{% if clients.has_next %}<a href="?page={{ clients.next_page_number }}&amp;search={{ search|urlencode }}&amp;employee={{ employee_filter|urlencode }}&amp;source={{ source_filter|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;approval={{ approval_filter|urlencode }}&amp;sort={{ sort|urlencode }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

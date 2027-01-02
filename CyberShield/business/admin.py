@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count
 from django.http import HttpResponse
 from django.urls import reverse
@@ -24,6 +24,7 @@ from .models import (
     Employee,
     EmployeeTask,
     Enquiry,
+    ExecutiveNotification,
     Expense,
     FAQEntry,
     InternshipApplication,
@@ -259,11 +260,53 @@ class InvoiceInline(admin.TabularInline):
 
 @admin.register(Client)
 class ClientAdmin(AuditedModelAdmin):
-    list_display = ("client_id", "name", "company", "email", "status", "project_count", "created_at")
-    list_filter = ("status", "created_at")
+    list_display = (
+        "client_id",
+        "name",
+        "company",
+        "email",
+        "status",
+        "source",
+        "created_by_employee",
+        "approval_status",
+        "project_count",
+        "created_at",
+    )
+    list_filter = ("status", "source", "approval_status", "created_at")
     search_fields = ("name", "company", "email", "phone")
-    actions = ("archive_clients",)
+    actions = ("archive_clients", "restore_clients")
     inlines = (ProjectInline, InvoiceInline)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        previous_status = (
+            Client.objects.filter(pk=obj.pk).values_list("status", flat=True).first()
+            if change
+            else None
+        )
+        if (
+            previous_status != Client.Status.ARCHIVED
+            and obj.status == Client.Status.ARCHIVED
+        ):
+            obj.status_before_archive = previous_status or Client.Status.PROSPECT
+        elif (
+            previous_status == Client.Status.ARCHIVED
+            and obj.status != Client.Status.ARCHIVED
+        ):
+            obj.status_before_archive = ""
+        super().save_model(request, obj, form, change)
+        obj.sync_calling_records()
+        for employee_id in obj.calling_requests.values_list(
+            "executive_id", flat=True
+        ).distinct():
+            ExecutiveNotification.objects.create(
+                employee_id=employee_id,
+                title="Client information updated",
+                message=f"Administrator updated shared client record {obj.client_id}.",
+                record_url=reverse("crm:clients"),
+            )
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(_project_count=Count("projects", distinct=True))
@@ -274,18 +317,60 @@ class ClientAdmin(AuditedModelAdmin):
 
     @admin.action(description="Archive selected clients")
     def archive_clients(self, request, queryset):
-        events = [
-            AdminActivity(
-                user=request.user.get_username(),
-                action="archive",
-                object_type=Client._meta.label,
-                object_id=str(client_id),
-                ip_address=request.META.get("REMOTE_ADDR") or None,
-            )
-            for client_id in queryset.values_list("pk", flat=True).iterator()
-        ]
-        queryset.update(status=Client.Status.ARCHIVED)
-        AdminActivity.objects.bulk_create(events, batch_size=500)
+        with transaction.atomic():
+            for client in queryset.select_for_update():
+                if client.status == Client.Status.ARCHIVED:
+                    continue
+                client.status_before_archive = client.status
+                client.status = Client.Status.ARCHIVED
+                client.save(update_fields=["status", "status_before_archive", "updated_at"])
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="staff_client_archived",
+                    object_type=Client._meta.label,
+                    object_id=str(client.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                for employee_id in client.calling_requests.values_list(
+                    "executive_id", flat=True
+                ).distinct():
+                    ExecutiveNotification.objects.create(
+                        employee_id=employee_id,
+                        title="Client record archived",
+                        message=f"Administrator archived client {client.client_id}.",
+                        record_url=reverse("crm:clients"),
+                    )
+
+    @admin.action(description="Restore selected archived clients")
+    def restore_clients(self, request, queryset):
+        with transaction.atomic():
+            for client in queryset.select_for_update().filter(
+                status=Client.Status.ARCHIVED
+            ):
+                client.status = (
+                    client.status_before_archive
+                    if client.status_before_archive in Client.Status.values
+                    and client.status_before_archive != Client.Status.ARCHIVED
+                    else Client.Status.PROSPECT
+                )
+                client.status_before_archive = ""
+                client.save(update_fields=["status", "status_before_archive", "updated_at"])
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="staff_client_restored",
+                    object_type=Client._meta.label,
+                    object_id=str(client.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                for employee_id in client.calling_requests.values_list(
+                    "executive_id", flat=True
+                ).distinct():
+                    ExecutiveNotification.objects.create(
+                        employee_id=employee_id,
+                        title="Client record restored",
+                        message=f"Administrator restored client {client.client_id}.",
+                        record_url=reverse("crm:clients"),
+                    )
 
 @admin.register(Enquiry)
 class EnquiryAdmin(AuditedModelAdmin):
@@ -394,6 +479,9 @@ class ProjectAdmin(AuditedModelAdmin):
     filter_horizontal = ("employees",)
     readonly_fields = ("created_at", "updated_at")
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     @admin.display(description="Progress", ordering="progress")
     def progress_display(self, obj):
         return format_html(
@@ -441,6 +529,7 @@ class PaymentInline(admin.TabularInline):
     fields = ("amount", "received_at", "reference", "method", "recorded_by")
     readonly_fields = ("recorded_by",)
     extra = 0
+    can_delete = False
 
 
 @admin.register(Invoice)
@@ -462,6 +551,9 @@ class InvoiceAdmin(AuditedModelAdmin):
     actions = (export_selected_csv,)
     inlines = (PaymentInline,)
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     @admin.display(description="Balance due")
     def balance(self, obj):
         return obj.balance_due
@@ -476,6 +568,9 @@ class PaymentAdmin(AuditedModelAdmin):
     readonly_fields = ("recorded_by", "verified_by", "verified_at")
     export_fields = ("invoice", "amount", "received_at", "reference", "method", "verified")
     actions = (export_selected_csv,)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     def save_model(self, request, obj, form, change):
         if not change and not obj.recorded_by_id:
@@ -544,6 +639,9 @@ class EmployeeAdmin(AuditedModelAdmin):
     search_fields = ("employee_id", "name", "email", "phone", "department", "designation")
     autocomplete_fields = ("user",)
     readonly_fields = ("created_at", "updated_at")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     def save_model(self, request, obj, form, change):
         previous_status = (

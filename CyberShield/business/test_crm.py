@@ -645,7 +645,7 @@ class CallingExecutiveCRMTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(urlsplit(response.url).path, reverse("crm:login"))
 
-    def test_admin_can_archive_restore_revoke_and_safely_delete_test_employee(self):
+    def test_admin_can_archive_restore_revoke_and_preserves_audited_employee_records(self):
         self.client.force_login(self.admin)
         listing = self.client.get(reverse("dashboard:calling-executives"))
         employee_row = listing.context["employees"][0]
@@ -691,9 +691,12 @@ class CallingExecutiveCRMTests(TestCase):
             },
         )
         self.assertRedirects(delete, reverse("dashboard:calling-executives"))
-        self.assertFalse(Employee.objects.filter(pk=self.employee.pk).exists())
-        self.assertFalse(
+        self.assertTrue(Employee.objects.filter(pk=self.employee.pk).exists())
+        self.assertTrue(
             get_user_model().objects.filter(pk=self.executive_user.pk).exists()
+        )
+        self.assertTrue(
+            PasswordSecurityEvent.objects.filter(employee=self.employee).exists()
         )
 
     def test_admin_password_reset_shows_a_fresh_one_time_temporary_credential(self):
@@ -765,7 +768,320 @@ class CallingExecutiveCRMTests(TestCase):
         item = InterestedClientRequest.objects.get()
         self.assertEqual(item.enquiry.status, Enquiry.Status.NEW)
         self.assertEqual(item.status, InterestedClientRequest.Status.PENDING)
+        self.assertIsNotNone(item.client_id)
+        self.assertEqual(item.client.source, Client.Source.CALLING_EXECUTIVE)
+        self.assertEqual(
+            item.client.approval_status,
+            Client.ApprovalStatus.PENDING,
+        )
+        self.assertEqual(item.enquiry.client_id, item.client_id)
         self.assertFalse(Project.objects.exists())
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                kind=CallingAdminNotification.Kind.PROJECT_REQUEST,
+                record_url=reverse("dashboard:calling-client-detail", args=(item.client_id,)),
+            ).exists()
+        )
+        self.assertEqual(
+            self.client.get(reverse("dashboard:calling-clients")).status_code,
+            302,
+        )
+        self.client.force_login(self.executive_user)
+        follow_up = timezone.localtime() + timedelta(days=1)
+        self.client.post(
+            reverse("crm:lead-call", args=(self.lead.pk,)),
+            {
+                "outcome": Lead.Status.FOLLOW_UP,
+                "follow_up_reason": "Discuss requirements",
+                "next_follow_up": follow_up.strftime("%Y-%m-%dT%H:%M"),
+            },
+        )
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                kind=CallingAdminNotification.Kind.CLIENT_STATUS_CHANGED,
+                record_url=reverse(
+                    "dashboard:calling-client-detail",
+                    args=(item.client_id,),
+                ),
+            ).exists()
+        )
+
+    def test_staff_client_admin_workflow_sync_archive_restore_reassign_and_safe_delete(self):
+        self.client.force_login(self.executive_user)
+        self.client.post(
+            reverse("crm:interest-request", args=(self.lead.pk,)),
+            {
+                "client_name": "Asha Customer",
+                "business_name": "Asha Traders",
+                "contact_number": "+91 9876543210",
+                "email": "asha@example.test",
+                "location": "Gwalior",
+                "service": "Website Development",
+                "website_type": "new",
+                "estimated_budget": "25000.00",
+                "required_features": "Catalog and enquiry",
+                "preferred_completion_date": "",
+                "project_requirements": "Build a responsive business site",
+                "additional_notes": "Call after 5 PM",
+            },
+        )
+        client = Client.objects.get(email="asha@example.test")
+        request_record = InterestedClientRequest.objects.get(client=client)
+        self.assertEqual(Client.objects.filter(email__iexact=client.email).count(), 1)
+        second_lead = Lead.objects.create(
+            client_name="Asha Customer",
+            business_name="Asha Traders",
+            phone="+91 9876543213",
+            email="asha@example.test",
+            assigned_employee=self.employee,
+            outreach_authorized=True,
+        )
+        self.client.post(
+            reverse("crm:interest-request", args=(second_lead.pk,)),
+            {
+                "client_name": "Asha Customer",
+                "business_name": "Asha Traders",
+                "contact_number": "+91 9876543213",
+                "email": "asha@example.test",
+                "location": "Gwalior",
+                "service": "Cybersecurity",
+                "website_type": "other",
+                "estimated_budget": "50000.00",
+                "required_features": "Security review",
+                "preferred_completion_date": "",
+                "project_requirements": "Review application security",
+                "additional_notes": "Coordinate with owner",
+            },
+        )
+        second_request = InterestedClientRequest.objects.get(lead=second_lead)
+        self.assertEqual(second_request.client_id, client.pk)
+        self.assertEqual(Client.objects.filter(email__iexact=client.email).count(), 1)
+        self.assertIn("Review application security", client.__class__.objects.get(pk=client.pk).requirements)
+        staff_edit_url = reverse("crm:client-edit", args=(client.pk,))
+        self.assertEqual(self.client.get(staff_edit_url).status_code, 200)
+        staff_update = self.client.post(
+            staff_edit_url,
+            {
+                "name": client.name,
+                "company": client.company,
+                "email": client.email,
+                "phone": client.phone,
+                "address": client.address,
+                "requirements": client.requirements,
+                "notes": "Employee verified the contact.",
+            },
+        )
+        self.assertRedirects(staff_update, reverse("crm:clients"))
+        client.refresh_from_db()
+        self.lead.refresh_from_db()
+        self.assertEqual(client.notes, "Employee verified the contact.")
+        self.assertEqual(self.lead.notes, "")
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                kind=CallingAdminNotification.Kind.STAFF_CLIENT_UPDATED,
+                record_url=reverse("dashboard:calling-client-detail", args=(client.pk,)),
+            ).exists()
+        )
+
+        limited_admin = get_user_model().objects.create_user(
+            username="limited-admin",
+            password="Secure-test-Password-854!",
+            is_staff=True,
+        )
+        self.client.force_login(limited_admin)
+        self.assertEqual(
+            self.client.get(reverse("dashboard:calling-clients")).status_code,
+            403,
+        )
+        self.client.force_login(self.admin)
+        list_response = self.client.get(
+            reverse("dashboard:calling-clients"),
+            {
+                "employee": self.employee.pk,
+                "source": Client.Source.CALLING_EXECUTIVE,
+                "status": Client.Status.PROSPECT,
+                "approval": Client.ApprovalStatus.PENDING,
+                "sort": "name",
+            },
+        )
+        self.assertContains(list_response, client.client_id)
+        detail_url = reverse("dashboard:calling-client-detail", args=(client.pk,))
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("admin:business_client_delete", args=(client.pk,))).status_code,
+            403,
+        )
+        saved = self.client.post(
+            detail_url,
+            {
+                "action": "save",
+                "name": "Asha Customer Updated",
+                "company": "Asha Traders Updated",
+                "email": "asha.updated@example.test",
+                "phone": "+91 9876543212",
+                "address": "Indore",
+                "status": Client.Status.ACTIVE,
+                "requirements": "Updated client requirements",
+                "history": "Administrator review",
+                "notes": "Updated shared notes",
+            },
+        )
+        self.assertRedirects(saved, detail_url)
+        client.refresh_from_db()
+        request_record.refresh_from_db()
+        self.lead.refresh_from_db()
+        self.assertEqual(client.status, Client.Status.ACTIVE)
+        self.assertEqual(request_record.client_id, client.pk)
+        self.assertEqual(request_record.client_name, "Asha Customer Updated")
+        self.assertEqual(self.lead.phone, "+91 9876543212")
+        self.assertEqual(client.notes, "Updated shared notes")
+        self.assertEqual(self.lead.notes, "")
+        self.assertEqual(
+            request_record.project_requirements,
+            "Build a responsive business site",
+        )
+        request_record.enquiry.refresh_from_db()
+        self.assertEqual(request_record.enquiry.full_name, "Asha Customer Updated")
+        self.assertIn("Build a responsive business site", request_record.enquiry.message)
+
+        other_user, other_employee, _ = self.create_second_executive_and_lead()
+        reassigned = self.client.post(
+            detail_url,
+            {"action": "reassign", "employee": other_employee.pk},
+        )
+        self.assertRedirects(reassigned, detail_url)
+        client.refresh_from_db()
+        request_record.refresh_from_db()
+        self.lead.refresh_from_db()
+        self.assertEqual(client.created_by_employee_id, other_employee.pk)
+        self.assertEqual(request_record.executive_id, other_employee.pk)
+        self.assertEqual(self.lead.assigned_employee_id, other_employee.pk)
+        self.assertTrue(
+            LeadAssignment.objects.filter(
+                lead=self.lead,
+                employee=other_employee,
+                assigned_by=self.admin,
+            ).exists()
+        )
+        self.client.force_login(self.executive_user)
+        self.assertEqual(
+            self.client.get(
+                reverse("crm:client-edit", args=(client.pk,))
+            ).status_code,
+            404,
+        )
+        self.client.force_login(other_user)
+        staff_clients = self.client.get(reverse("crm:clients"))
+        self.assertContains(staff_clients, "Asha Customer Updated")
+        self.assertEqual(
+            self.client.get(
+                reverse("crm:client-edit", args=(client.pk,))
+            ).status_code,
+            200,
+        )
+        self.client.force_login(self.admin)
+
+        archived = self.client.post(detail_url, {"action": "archive"})
+        self.assertRedirects(archived, detail_url)
+        client.refresh_from_db()
+        self.assertEqual(client.status, Client.Status.ARCHIVED)
+        self.assertEqual(client.status_before_archive, Client.Status.ACTIVE)
+        restored = self.client.post(detail_url, {"action": "restore"})
+        self.assertRedirects(restored, detail_url)
+        client.refresh_from_db()
+        self.assertEqual(client.status, Client.Status.ACTIVE)
+
+        project = Project.objects.create(
+            client=client,
+            name="Protected client project",
+            requirements="Keep project history",
+        )
+        blocked_delete = self.client.post(
+            detail_url,
+            {
+                "action": "delete",
+                "confirm_delete": client.client_id,
+                "confirm_consequences": "on",
+            },
+        )
+        self.assertRedirects(blocked_delete, detail_url)
+        self.assertTrue(Client.objects.filter(pk=client.pk).exists())
+        self.assertTrue(Project.objects.filter(pk=project.pk).exists())
+
+        eligible = Client.objects.create(
+            created_by_employee=self.employee,
+            source=Client.Source.CALLING_EXECUTIVE,
+            name="Eligible Test Client",
+        )
+        eligible_detail = reverse("dashboard:calling-client-detail", args=(eligible.pk,))
+        deleted = self.client.post(
+            eligible_detail,
+            {
+                "action": "delete",
+                "confirm_delete": eligible.client_id,
+                "confirm_consequences": "on",
+            },
+        )
+        self.assertRedirects(deleted, reverse("dashboard:calling-clients"))
+        self.assertFalse(Client.objects.filter(pk=eligible.pk).exists())
+
+        bulk_a = Client.objects.create(
+            created_by_employee=self.employee,
+            source=Client.Source.CALLING_EXECUTIVE,
+            name="Bulk Client A",
+        )
+        bulk_b = Client.objects.create(
+            created_by_employee=self.employee,
+            source=Client.Source.CALLING_EXECUTIVE,
+            name="Bulk Client B",
+        )
+        bulk_url = reverse("dashboard:calling-clients-bulk")
+        selection = [str(bulk_a.pk), str(bulk_b.pk)]
+        bulk_archive = self.client.post(
+            bulk_url,
+            {"action": "archive", "selected_clients": selection},
+        )
+        self.assertRedirects(bulk_archive, reverse("dashboard:calling-clients"))
+        self.assertEqual(
+            Client.objects.filter(
+                pk__in=selection,
+                status=Client.Status.ARCHIVED,
+            ).count(),
+            2,
+        )
+        bulk_restore = self.client.post(
+            bulk_url,
+            {"action": "restore", "selected_clients": selection},
+        )
+        self.assertRedirects(bulk_restore, reverse("dashboard:calling-clients"))
+        bulk_delete = self.client.post(
+            bulk_url,
+            {
+                "action": "delete",
+                "selected_clients": selection,
+                "confirm_delete": "DELETE",
+                "confirm_consequences": "on",
+            },
+        )
+        self.assertRedirects(bulk_delete, reverse("dashboard:calling-clients"))
+        self.assertFalse(Client.objects.filter(pk__in=selection).exists())
+        still_eligible = Client.objects.create(
+            created_by_employee=self.employee,
+            source=Client.Source.CALLING_EXECUTIVE,
+            name="All-or-nothing eligible",
+        )
+        blocked_bulk = self.client.post(
+            bulk_url,
+            {
+                "action": "delete",
+                "selected_clients": [str(still_eligible.pk), str(client.pk)],
+                "confirm_delete": "DELETE",
+                "confirm_consequences": "on",
+            },
+        )
+        self.assertRedirects(blocked_bulk, reverse("dashboard:calling-clients"))
+        self.assertTrue(Client.objects.filter(pk=still_eligible.pk).exists())
+        self.assertTrue(Client.objects.filter(pk=client.pk).exists())
 
     def _submit_and_approve_request(self):
         item = InterestedClientRequest.objects.create(

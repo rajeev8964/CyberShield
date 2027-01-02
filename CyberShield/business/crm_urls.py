@@ -36,6 +36,7 @@ urlpatterns = [
     path("staff/call-history/", crm_views.staff_call_history, name="call-history"),
     path("staff/follow-ups/", crm_views.staff_follow_ups, name="follow-ups"),
     path("staff/clients/", crm_views.staff_clients, name="clients"),
+    path("staff/clients/<int:pk>/", crm_views.staff_client_edit, name="client-edit"),
     path("staff/commission/", crm_views.staff_commission, name="commission"),
     path("staff/notifications/", crm_views.staff_notifications, name="notifications"),
     path("staff/settings/", crm_views.staff_settings, name="settings"),

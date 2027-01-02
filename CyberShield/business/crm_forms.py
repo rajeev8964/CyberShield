@@ -6,6 +6,7 @@ from django.core.validators import RegexValidator
 from django.utils import timezone
 
 from .models import (
+    Client,
     CommissionRule,
     Employee,
     InterestedClientRequest,
@@ -476,6 +477,56 @@ class InterestedRequestReviewForm(forms.ModelForm):
             if cleaned.get("approved_quote") is None:
                 self.add_error("approved_quote", "Enter the approved quotation.")
         return cleaned
+
+
+class StaffClientUpdateForm(forms.ModelForm):
+    class Meta:
+        model = Client
+        fields = (
+            "name",
+            "company",
+            "email",
+            "phone",
+            "address",
+            "requirements",
+            "notes",
+        )
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "requirements": forms.Textarea(attrs={"rows": 4}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class StaffGeneratedClientAdminForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.status != Client.Status.ARCHIVED:
+            self.fields["status"].choices = [
+                choice
+                for choice in self.fields["status"].choices
+                if choice[0] != Client.Status.ARCHIVED
+            ]
+
+    class Meta:
+        model = Client
+        fields = (
+            "name",
+            "company",
+            "email",
+            "phone",
+            "address",
+            "status",
+            "requirements",
+            "history",
+            "notes",
+        )
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "requirements": forms.Textarea(attrs={"rows": 4}),
+            "history": forms.Textarea(attrs={"rows": 4}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
 
 
 class CommissionRuleForm(forms.ModelForm):

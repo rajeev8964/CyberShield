@@ -38,6 +38,9 @@ from .crm_views import (
     report_export,
     reports,
     review_interested_request,
+    staff_generated_client_detail,
+    staff_generated_clients,
+    staff_generated_clients_bulk,
     send_announcement,
 )
 
@@ -101,6 +104,13 @@ urlpatterns = [
     path("calling-leads/template/", lead_template_download, name="calling-leads-template"),
     path("calling-leads/assign/", assign_leads, name="calling-leads-assign"),
     path("calling-requests/", interested_requests, name="calling-interested-requests"),
+    path("calling-clients/", staff_generated_clients, name="calling-clients"),
+    path("calling-clients/bulk/", staff_generated_clients_bulk, name="calling-clients-bulk"),
+    path(
+        "calling-clients/<int:pk>/",
+        staff_generated_client_detail,
+        name="calling-client-detail",
+    ),
     path(
         "calling-requests/<int:pk>/",
         review_interested_request,

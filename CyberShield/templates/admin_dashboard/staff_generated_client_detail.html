@@ -1,0 +1,59 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<div class="section-heading">
+    <div><p class="eyebrow">{{ client.client_id }} · {{ client.get_source_display }}</p><h2>{{ client.name }}</h2><p>{{ client.company|default:"No business name" }} · {{ client.get_status_display }} · {{ client.get_approval_status_display }}</p></div>
+    <a class="button" href="{% url 'dashboard:calling-clients' %}">Back to staff clients</a>
+</div>
+<div class="content-grid">
+    <section class="content-panel">
+        <h3>Edit shared client record</h3>
+        <form method="post" class="dashboard-form">{% csrf_token %}<input type="hidden" name="action" value="save">{{ form.as_p }}<button class="button button-primary" type="submit">Save and synchronize</button></form>
+    </section>
+    <section class="content-panel">
+        <h3>Administrative actions</h3>
+        <p>Created {{ client.created_at|date:"Y-m-d H:i T" }} · Last updated {{ client.updated_at|date:"Y-m-d H:i T" }}</p>
+        <p>Responsible employee: {% if client.created_by_employee %}{{ client.created_by_employee.name }} · {{ client.created_by_employee.employee_id }}{% else %}Unassigned{% endif %}</p>
+        {% if client.status == "archived" %}
+            <form method="post">{% csrf_token %}<input type="hidden" name="action" value="restore"><button class="button" type="submit">Restore client</button></form>
+        {% else %}
+            <form method="post" onsubmit="return confirm('Archive this client? The shared record and history will be retained.');">{% csrf_token %}<input type="hidden" name="action" value="archive"><button class="button" type="submit">Archive client</button></form>
+        {% endif %}
+        <form method="post" class="dashboard-form">{% csrf_token %}<input type="hidden" name="action" value="reassign"><label for="employee">Reassign to employee</label><select name="employee" id="employee" required><option value="">Select calling executive</option>{% for employee in employees %}<option value="{{ employee.pk }}" {% if employee.pk == client.created_by_employee_id %}selected{% endif %}>{{ employee.employee_id }} · {{ employee.name }}</option>{% endfor %}</select><button class="button" type="submit">Reassign client and linked requests</button></form>
+        <h3>Permanent deletion</h3>
+        <p>Permanent deletion retains linked request, enquiry, and call-history records, but removes this Client record. Projects or invoices prevent deletion. Archive instead to preserve history.</p>
+        <ul>{% for reason in delete_blockers %}<li>Protected: {{ reason }}</li>{% empty %}<li>No project or invoice blocker detected.</li>{% endfor %}<li>{{ requests|length }} linked request(s) will be retained without the client link.</li><li>{{ enquiries|length }} enquiry record(s) will be retained without the client link.</li><li>{{ call_count }} call record(s) will be retained through their linked leads and requests.</li></ul>
+        <form method="post" class="dashboard-form" onsubmit="return confirm('Permanently delete this eligible client record?');">
+            {% csrf_token %}<input type="hidden" name="action" value="delete">
+            <label for="confirm-delete">Type {{ client.client_id }} to confirm</label><input id="confirm-delete" name="confirm_delete" autocomplete="off" required>
+            <label><input type="checkbox" name="confirm_consequences" required> I understand linked requests and enquiries remain, and this Client record cannot be restored.</label>
+            <button class="button button-danger" type="submit" {% if delete_blockers %}disabled{% endif %}>Permanently delete eligible client</button>
+        </form>
+    </section>
+</div>
+<section class="content-panel">
+    <h3>Requirements and project requests</h3>
+    <div class="table-wrap"><table><thead><tr><th>Request</th><th>Employee</th><th>Assignment</th><th>Service / budget</th><th>Status</th><th>Submitted</th></tr></thead><tbody>
+    {% for item in requests %}<tr><td><a href="{% url 'dashboard:calling-request-review' item.pk %}">{{ item.client_name }} · {{ item.lead.lead_id }}</a><small>{{ item.project_requirements|truncatechars:180 }}</small></td><td>{{ item.executive.name }}<small>{{ item.executive.employee_id }}</small></td><td>{{ item.assignment.title|default:"Manual lead" }}</td><td>{{ item.service }}<small>{{ item.estimated_budget|default:"Not provided" }}</small></td><td>{{ item.get_status_display }}</td><td>{{ item.created_at|date:"Y-m-d H:i" }}</td></tr>{% empty %}<tr><td colspan="6">No requirement requests are linked.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="content-panel">
+    <h3>Current lead and follow-up status</h3>
+    <div class="table-wrap"><table><thead><tr><th>Lead</th><th>Employee</th><th>Status</th><th>Next follow-up</th></tr></thead><tbody>
+    {% for lead in leads %}<tr><td>{{ lead.lead_id }} · {{ lead.client_name }}</td><td>{{ lead.assigned_employee.name|default:"Unassigned" }}</td><td>{{ lead.get_status_display }}</td><td>{{ lead.next_follow_up|default:"—" }}</td></tr>{% empty %}<tr><td colspan="4">No linked leads.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="content-panel">
+    <h3>Recorded call history</h3>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Employee</th><th>Outcome</th><th>Notes / remarks</th><th>Follow-up</th></tr></thead><tbody>
+    {% for call in calls %}<tr><td>{{ call.called_at|date:"Y-m-d H:i" }}</td><td>{{ call.employee.name }} · {{ call.employee.employee_id }}</td><td>{{ call.get_outcome_display }}</td><td>{{ call.notes|default:call.client_response|default:"—" }}</td><td>{{ call.next_follow_up|default:"—" }}{% if call.follow_up_reason %}<small>{{ call.follow_up_reason }}</small>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No call outcomes recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="content-panel">
+    <h3>Projects and financial records</h3>
+    <div class="table-wrap"><table><thead><tr><th>Project</th><th>Status</th><th>Invoices</th></tr></thead><tbody>
+    {% for project in projects %}<tr><td><a href="{% url 'dashboard:project-detail' project.pk %}">{{ project.project_code }} · {{ project.name }}</a></td><td>{{ project.get_status_display }}</td><td>{% for invoice in project.invoices.all %}{{ invoice.number }} · {{ invoice.get_status_display }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td></tr>{% empty %}<tr><td colspan="3">No projects.</td></tr>{% endfor %}
+    </tbody></table></div>
+    <h4>Linked enquiries</h4>{% for enquiry in enquiries %}<p>{{ enquiry.reference }} · {{ enquiry.get_status_display }} · {{ enquiry.created_at|date:"Y-m-d" }}</p>{% empty %}<p>No linked enquiries.</p>{% endfor %}
+    <h4>Linked invoices</h4>{% for invoice in invoices %}<p>{{ invoice.number }} · {{ invoice.get_status_display }} · {{ invoice.total_amount }}</p>{% empty %}<p>No linked invoices.</p>{% endfor %}
+</section>
+{% endblock %}

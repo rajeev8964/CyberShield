@@ -1,0 +1,15 @@
+{% extends "crm/base.html" %}
+{% block title %}Edit client{% endblock %}
+{% block heading %}Update shared client record{% endblock %}
+{% block content %}
+<section class="panel">
+    <p class="eyebrow">{{ client.client_id }} · {{ client.get_status_display }}</p>
+    <p>Changes update the shared record shown in the Admin Portal. Client status and administrator review decisions are managed by administrators.</p>
+    <form method="post" class="crm-form">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button class="primary-button" type="submit">Save client details</button>
+        <a class="secondary-button" href="{% url 'crm:clients' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

@@ -27,7 +27,7 @@ from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -56,6 +56,8 @@ from .crm_forms import (
     LeadAssignmentBatchForm,
     LeadCallForm,
     LeadCreateForm,
+    StaffClientUpdateForm,
+    StaffGeneratedClientAdminForm,
     employee_for_user,
 )
 from .models import (
@@ -68,6 +70,7 @@ from .models import (
     ExecutiveCommission,
     ExecutiveNotification,
     InterestedClientRequest,
+    Invoice,
     Lead,
     LeadAssignmentBatch,
     LeadAssignmentDocument,
@@ -108,13 +111,72 @@ COMPLETED_CALL_OUTCOMES = (
 )
 
 
-def _notify_calling_admins(kind, title, message, employee=None):
+def _notify_calling_admins(kind, title, message, employee=None, record_url=""):
     return CallingAdminNotification.objects.create(
         kind=kind,
         title=title,
         message=message[:500],
         employee=employee,
+        record_url=record_url[:500],
     )
+
+
+def _sync_shared_client_from_request(item, employee=None):
+    client = item.client
+    if client is None and item.email:
+        client = Client.objects.filter(email__iexact=item.email).exclude(email="").first()
+    if client is None and item.contact_number:
+        digits = "".join(character for character in item.contact_number if character.isdigit())
+        for candidate in Client.objects.only("pk", "phone").iterator():
+            if digits and "".join(
+                character for character in candidate.phone if character.isdigit()
+            ) == digits:
+                client = Client.objects.get(pk=candidate.pk)
+                break
+    created = client is None
+    if client is None:
+        client = Client(
+            name=item.client_name[:160],
+            company=item.business_name[:160],
+            email=item.email,
+            phone=item.contact_number[:32],
+            address=item.location,
+            status=Client.Status.PROSPECT,
+            approval_status=Client.ApprovalStatus.PENDING,
+            source=Client.Source.CALLING_EXECUTIVE,
+        )
+    client.name = item.client_name[:160]
+    client.company = item.business_name[:160]
+    client.email = item.email
+    client.phone = item.contact_number[:32]
+    client.address = item.location
+    for field_name, existing_text, new_text in (
+        ("requirements", client.requirements, item.project_requirements),
+        ("notes", client.notes, item.additional_notes),
+    ):
+        new_text = (new_text or "").strip()
+        if new_text and new_text not in existing_text:
+            setattr(
+                client,
+                field_name,
+                "\n\n".join(value for value in (existing_text, new_text) if value),
+            )
+    if employee and client.created_by_employee_id is None:
+        client.created_by_employee = employee
+    if client.approval_status in (
+        Client.ApprovalStatus.NOT_REQUIRED,
+        Client.ApprovalStatus.REJECTED,
+    ):
+        client.approval_status = Client.ApprovalStatus.PENDING
+    client.save()
+    if item.client_id != client.pk:
+        item.client = client
+        item.save(update_fields=["client", "updated_at"])
+    return client, created
+
+
+def _sync_client_request_fields(client):
+    client.sync_calling_records()
 
 
 class ExecutivePasswordResetForm(PasswordResetForm):
@@ -661,6 +723,7 @@ def staff_assignment_complete(request, pk):
         "Lead assignment completed",
         f"{employee.employee_id} completed “{assignment.title}”.",
         employee,
+        record_url=reverse("dashboard:calling-assignment-detail", args=(assignment.pk,)),
     )
     AdminActivity.objects.create(
         user=request.user.get_username(),
@@ -777,11 +840,60 @@ def staff_follow_ups(request):
 def staff_clients(request):
     requests = InterestedClientRequest.objects.filter(
         executive=request.crm_employee
-    ).select_related("lead", "project")
+    ).select_related("lead", "project", "client")
     return render(
         request,
         "crm/clients.html",
         {"employee": request.crm_employee, "requests": Paginator(requests, 50).get_page(request.GET.get("page"))},
+    )
+
+
+@_executive_page
+def staff_client_edit(request, pk):
+    employee = request.crm_employee
+    client = get_object_or_404(
+        Client,
+        pk=pk,
+        created_by_employee=employee,
+        status__in=(Client.Status.PROSPECT, Client.Status.ACTIVE, Client.Status.INACTIVE),
+    )
+    form = StaffClientUpdateForm(request.POST or None, instance=client)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            client = form.save()
+            _sync_client_request_fields(client)
+            for executive_id in client.calling_requests.values_list(
+                "executive_id", flat=True
+            ).distinct():
+                ExecutiveNotification.objects.create(
+                    employee_id=executive_id,
+                    title="Client information updated",
+                    message=f"Shared client record {client.client_id} was updated by {employee.employee_id}.",
+                    record_url=reverse("crm:clients"),
+                )
+            _notify_calling_admins(
+                CallingAdminNotification.Kind.STAFF_CLIENT_UPDATED,
+                "Staff client information updated",
+                f"{employee.employee_id} updated client {client.client_id}.",
+                employee,
+                record_url=reverse(
+                    "dashboard:calling-client-detail",
+                    args=(client.pk,),
+                ),
+            )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="calling_client_updated_by_employee",
+                object_type=Client._meta.label,
+                object_id=str(client.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+        messages.success(request, "Client information updated.")
+        return redirect("crm:clients")
+    return render(
+        request,
+        "crm/client_edit.html",
+        {"employee": employee, "client": client, "form": form},
     )
 
 
@@ -889,6 +1001,29 @@ def lead_call(request, pk):
                         title="Follow-up scheduled",
                         message=f"Follow up with {locked_lead.client_name} on {timezone.localtime(call.next_follow_up):%b %d at %I:%M %p}.",
                     )
+                if call.outcome in (
+                    Lead.Status.INTERESTED,
+                    Lead.Status.FOLLOW_UP,
+                    Lead.Status.CALL_BACK_LATER,
+                    Lead.Status.CONVERTED,
+                    Lead.Status.DO_NOT_CALL,
+                ):
+                    client_request = (
+                        InterestedClientRequest.objects.filter(lead=locked_lead)
+                        .select_related("client")
+                        .first()
+                    )
+                    if client_request and client_request.client_id:
+                        _notify_calling_admins(
+                            CallingAdminNotification.Kind.CLIENT_STATUS_CHANGED,
+                            "Client status changed by calling executive",
+                            f"{employee.employee_id} recorded {call.get_outcome_display()} for {client_request.client.client_id}.",
+                            employee,
+                            record_url=reverse(
+                                "dashboard:calling-client-detail",
+                                args=(client_request.client_id,),
+                            ),
+                        )
             AdminActivity.objects.create(
                 user=request.user.get_username(),
                 action="lead_call_recorded",
@@ -950,6 +1085,7 @@ def submit_interest_request(request, pk):
                 item.executive = employee
                 item.assignment = lead.assignment
                 item.save()
+                client, client_created = _sync_shared_client_from_request(item, employee)
                 details = (
                     f"Calling executive request. Category: {item.business_category}. "
                     f"Website type: {item.get_website_type_display()}. "
@@ -958,6 +1094,7 @@ def submit_interest_request(request, pk):
                     f"Additional notes: {item.additional_notes}"
                 )[:1500]
                 enquiry = Enquiry.objects.create(
+                    client=client,
                     request_type=Enquiry.RequestType.GENERAL,
                     full_name=item.client_name[:80],
                     email=item.email,
@@ -975,13 +1112,33 @@ def submit_interest_request(request, pk):
                 lead.status = Lead.Status.INTERESTED
                 lead.next_follow_up = None
                 lead.save(update_fields=["status", "next_follow_up", "updated_at"])
+            client_url = reverse("dashboard:calling-client-detail", args=(client.pk,))
             _notify_calling_admins(
-                CallingAdminNotification.Kind.INTERESTED_REQUEST,
-                "Interested client request submitted",
-                f"{employee.employee_id} submitted a requirements request for lead {lead.lead_id}.",
+                (
+                    CallingAdminNotification.Kind.STAFF_CLIENT_CREATED
+                    if client_created
+                    else CallingAdminNotification.Kind.STAFF_CLIENT_UPDATED
+                ),
+                (
+                    "Client created by calling executive"
+                    if client_created
+                    else "Shared client record updated"
+                ),
+                f"{employee.employee_id} submitted shared client {client.client_id}.",
                 employee,
+                record_url=client_url,
             )
-            messages.success(request, "Interested client request sent to the founder for review.")
+            _notify_calling_admins(
+                CallingAdminNotification.Kind.PROJECT_REQUEST,
+                "Project approval request submitted",
+                f"{employee.employee_id} submitted requirements for {client.client_id}: {item.service}.",
+                employee,
+                record_url=client_url,
+            )
+            messages.success(
+                request,
+                f"Client {client.client_id} and requirements request were saved for administrator review.",
+            )
             return redirect("crm:dashboard")
     else:
         form = InterestedClientRequestForm(
@@ -1441,6 +1598,10 @@ def lead_assignment_detail(request, pk):
                     "Lead assignment completed",
                     f"{assignment.employee.employee_id} completed “{assignment.title}”.",
                     assignment.employee,
+                    record_url=reverse(
+                        "dashboard:calling-assignment-detail",
+                        args=(assignment.pk,),
+                    ),
                 )
             AdminActivity.objects.create(
                 user=request.user.get_username(),
@@ -1836,6 +1997,15 @@ def executive_action(request, pk):
             "call history": employee.lead_calls.count(),
             "client requests": employee.interested_requests.count(),
             "commissions": employee.commissions.count(),
+            "lead assignment history": employee.lead_assignments.count(),
+            "assigned leads": Lead.objects.filter(assigned_employee=employee).count(),
+            "lead batches": employee.lead_batches.count(),
+            "projects": employee.projects.count(),
+            "created client records": employee.created_clients.count(),
+            "security audit events": PasswordSecurityEvent.objects.filter(
+                employee=employee
+            ).count(),
+            "staff notifications": employee.crm_notifications.count(),
         }
         blocked = {name: count for name, count in blocked_counts.items() if count}
         if blocked:
@@ -1845,21 +2015,30 @@ def executive_action(request, pk):
                 f"Deletion blocked to preserve business history: {detail}. Archive this employee instead.",
             )
             return redirect("dashboard:calling-executives")
-        employee.lead_assignments.all().delete()
-        if employee.profile_picture:
-            employee.profile_picture.delete(save=False)
-        _revoke_employee_sessions(employee)
-        user = employee.user
-        employee.delete()
-        if user:
-            user.delete()
-        AdminActivity.objects.create(
-            user=request.user.get_username(),
-            action="executive_permanently_deleted",
-            object_type=Employee._meta.label,
-            object_id=str(pk),
-            ip_address=request.META.get("REMOTE_ADDR") or None,
-        )
+        with transaction.atomic():
+            employee = get_object_or_404(
+                Employee.objects.select_for_update(),
+                pk=pk,
+                role=Employee.Role.CALLING_EXECUTIVE,
+            )
+            profile_picture = employee.profile_picture
+            profile_picture_name = profile_picture.name if profile_picture else ""
+            _revoke_employee_sessions(employee)
+            user = employee.user
+            employee.delete()
+            if user:
+                user.delete()
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="executive_permanently_deleted",
+                object_type=Employee._meta.label,
+                object_id=str(pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            if profile_picture_name:
+                transaction.on_commit(
+                    lambda: profile_picture.storage.delete(profile_picture_name)
+                )
         messages.success(request, "Eligible employee account permanently deleted.")
         return redirect("dashboard:calling-executives")
     elif action == "restore":
@@ -2646,6 +2825,376 @@ def assign_leads(request):
     return redirect("dashboard:calling-executives")
 
 
+def _staff_generated_client_queryset():
+    return Client.objects.filter(
+        Q(source=Client.Source.CALLING_EXECUTIVE)
+        | Q(calling_requests__isnull=False)
+    ).distinct()
+
+
+def _client_delete_blockers(client):
+    blockers = []
+    project_count = client.projects.count()
+    invoice_count = Invoice.objects.filter(client=client).count()
+    if project_count:
+        blockers.append(f"{project_count} project(s)")
+    if invoice_count:
+        blockers.append(f"{invoice_count} invoice(s)")
+    return blockers
+
+
+def _notify_client_employees(client, title, message):
+    employee_ids = set(
+        client.calling_requests.values_list("executive_id", flat=True)
+    )
+    if client.created_by_employee_id:
+        employee_ids.add(client.created_by_employee_id)
+    for employee_id in employee_ids:
+        ExecutiveNotification.objects.create(
+            employee_id=employee_id,
+            title=title,
+            message=message[:1000],
+            record_url=reverse("crm:clients"),
+        )
+
+
+@_administrator_required
+def staff_generated_clients(request):
+    clients = _staff_generated_client_queryset().select_related(
+        "created_by_employee"
+    ).prefetch_related("calling_requests").annotate(
+        project_count=Count("projects", distinct=True),
+        invoice_count=Count("invoices", distinct=True),
+    )
+    search = request.GET.get("search", "").strip()
+    employee_filter = request.GET.get("employee", "").strip()
+    source_filter = request.GET.get("source", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+    approval_filter = request.GET.get("approval", "").strip()
+    if search:
+        clients = clients.filter(
+            Q(client_id__icontains=search)
+            | Q(name__icontains=search)
+            | Q(company__icontains=search)
+            | Q(email__icontains=search)
+            | Q(phone__icontains=search)
+        )
+    if employee_filter.isdigit():
+        clients = clients.filter(created_by_employee_id=int(employee_filter))
+    if source_filter in Client.Source.values:
+        clients = clients.filter(source=source_filter)
+    if status_filter in Client.Status.values:
+        clients = clients.filter(status=status_filter)
+    if approval_filter in Client.ApprovalStatus.values:
+        clients = clients.filter(approval_status=approval_filter)
+    sort_options = {
+        "client_id": "client_id",
+        "name": "name",
+        "employee": "created_by_employee__employee_id",
+        "status": "status",
+        "source": "source",
+        "created": "-created_at",
+        "updated": "-updated_at",
+    }
+    sort = request.GET.get("sort", "created")
+    clients = clients.order_by(sort_options.get(sort, "-created_at"), "pk")
+    page = Paginator(clients, 25).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "admin_dashboard/staff_generated_clients.html",
+        {
+            "section_title": "Staff-Generated Clients",
+            "clients": page,
+            "employees": Employee.objects.filter(
+                role=Employee.Role.CALLING_EXECUTIVE
+            ).order_by("employee_id"),
+            "source_choices": Client.Source.choices,
+            "status_choices": Client.Status.choices,
+            "approval_choices": Client.ApprovalStatus.choices,
+            "search": search,
+            "employee_filter": employee_filter,
+            "source_filter": source_filter,
+            "status_filter": status_filter,
+            "approval_filter": approval_filter,
+            "sort": sort,
+        },
+    )
+
+
+@_administrator_required
+def staff_generated_clients_bulk(request):
+    if request.method != "POST":
+        return redirect("dashboard:calling-clients")
+    ids = list(dict.fromkeys(request.POST.getlist("selected_clients")))
+    if not ids or any(not value.isdigit() for value in ids):
+        messages.error(request, "Select at least one valid client record.")
+        return redirect("dashboard:calling-clients")
+    action = request.POST.get("action", "")
+    with transaction.atomic():
+        clients = list(
+            _staff_generated_client_queryset()
+            .filter(pk__in=ids)
+            .select_for_update()
+            .order_by("pk")
+        )
+        if len(clients) != len(ids):
+            messages.error(request, "One or more selected clients are unavailable.")
+            return redirect("dashboard:calling-clients")
+        if action == "delete":
+            if (
+                request.POST.get("confirm_delete") != "DELETE"
+                or request.POST.get("confirm_consequences") != "on"
+            ):
+                messages.error(
+                    request,
+                    "Confirm the permanent deletion and its consequences before proceeding.",
+                )
+                return redirect("dashboard:calling-clients")
+            blocked = [
+                f"{client.client_id}: {', '.join(_client_delete_blockers(client))}"
+                for client in clients
+                if _client_delete_blockers(client)
+            ]
+            if blocked:
+                messages.error(
+                    request,
+                    "Nothing was deleted. Archive records with protected history instead: "
+                    + "; ".join(blocked),
+                )
+                return redirect("dashboard:calling-clients")
+            for client in clients:
+                object_id = str(client.pk)
+                client.delete()
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="staff_client_permanently_deleted",
+                    object_type=Client._meta.label,
+                    object_id=object_id,
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+        elif action in ("archive", "restore"):
+            for client in clients:
+                if action == "archive" and client.status != Client.Status.ARCHIVED:
+                    client.status_before_archive = client.status
+                    client.status = Client.Status.ARCHIVED
+                elif action == "restore" and client.status == Client.Status.ARCHIVED:
+                    client.status = (
+                        client.status_before_archive
+                        if client.status_before_archive in Client.Status.values
+                        and client.status_before_archive != Client.Status.ARCHIVED
+                        else Client.Status.PROSPECT
+                    )
+                    client.status_before_archive = ""
+                client.save(update_fields=["status", "status_before_archive", "updated_at"])
+                _notify_client_employees(
+                    client,
+                    "Client record archived" if action == "archive" else "Client record restored",
+                    f"Administrator {action}d client {client.client_id}.",
+                )
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action=f"staff_client_{action}d",
+                    object_type=Client._meta.label,
+                    object_id=str(client.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+        else:
+            messages.error(request, "Choose archive, restore, or confirmed permanent deletion.")
+            return redirect("dashboard:calling-clients")
+    messages.success(request, f"{len(clients)} client record(s) processed.")
+    return redirect("dashboard:calling-clients")
+
+
+@_administrator_required
+def staff_generated_client_detail(request, pk):
+    client = get_object_or_404(_staff_generated_client_queryset(), pk=pk)
+    form = StaffGeneratedClientAdminForm(instance=client)
+    if request.method == "POST":
+        action = request.POST.get("action", "save")
+        if action == "save":
+            form = StaffGeneratedClientAdminForm(request.POST, instance=client)
+            if form.is_valid():
+                previous_status = client.status
+                with transaction.atomic():
+                    client = form.save()
+                    _sync_client_request_fields(client)
+                    if previous_status != client.status:
+                        _notify_client_employees(
+                            client,
+                            "Client status updated",
+                            f"Administrator changed client {client.client_id} to {client.get_status_display()}.",
+                        )
+                    else:
+                        _notify_client_employees(
+                            client,
+                            "Client information updated",
+                            f"Administrator updated shared client record {client.client_id}.",
+                        )
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="staff_client_updated_by_admin",
+                        object_type=Client._meta.label,
+                        object_id=str(client.pk),
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+                messages.success(request, "Client record saved and synchronized.")
+                return redirect("dashboard:calling-client-detail", pk=client.pk)
+        elif action == "archive":
+            with transaction.atomic():
+                if client.status != Client.Status.ARCHIVED:
+                    client.status_before_archive = client.status
+                    client.status = Client.Status.ARCHIVED
+                    client.save(update_fields=["status", "status_before_archive", "updated_at"])
+                    _notify_client_employees(
+                        client,
+                        "Client record archived",
+                        f"Administrator archived client {client.client_id}.",
+                    )
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="staff_client_archived",
+                        object_type=Client._meta.label,
+                        object_id=str(client.pk),
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+            messages.success(request, "Client archived.")
+            return redirect("dashboard:calling-client-detail", pk=client.pk)
+        elif action == "restore":
+            with transaction.atomic():
+                if client.status == Client.Status.ARCHIVED:
+                    client.status = (
+                        client.status_before_archive
+                        if client.status_before_archive in Client.Status.values
+                        and client.status_before_archive != Client.Status.ARCHIVED
+                        else Client.Status.PROSPECT
+                    )
+                    client.status_before_archive = ""
+                    client.save(update_fields=["status", "status_before_archive", "updated_at"])
+                    _notify_client_employees(
+                        client,
+                        "Client record restored",
+                        f"Administrator restored client {client.client_id}.",
+                    )
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="staff_client_restored",
+                        object_type=Client._meta.label,
+                        object_id=str(client.pk),
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+            messages.success(request, "Client restored.")
+            return redirect("dashboard:calling-client-detail", pk=client.pk)
+        elif action == "reassign":
+            employee = get_object_or_404(
+                Employee,
+                pk=request.POST.get("employee"),
+                role=Employee.Role.CALLING_EXECUTIVE,
+                status=Employee.Status.ACTIVE,
+                user__is_active=True,
+            )
+            with transaction.atomic():
+                client.created_by_employee = employee
+                client.save(update_fields=["created_by_employee", "updated_at"])
+                related_requests = list(
+                    client.calling_requests.select_related("lead").order_by("pk")
+                )
+                for item in related_requests:
+                    if item.executive_id != employee.pk:
+                        item.executive = employee
+                        item.save(update_fields=["executive", "updated_at"])
+                        item.lead.assigned_employee = employee
+                        item.lead.assigned_at = timezone.now()
+                        item.lead.save(
+                            update_fields=["assigned_employee", "assigned_at", "updated_at"]
+                        )
+                        LeadAssignment.objects.create(
+                            lead=item.lead,
+                            employee=employee,
+                            assigned_by=request.user,
+                        )
+                _notify_client_employees(
+                    client,
+                    "Client record reassigned",
+                    f"Client {client.client_id} was reassigned to {employee.employee_id}.",
+                )
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="staff_client_reassigned",
+                    object_type=Client._meta.label,
+                    object_id=str(client.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+            messages.success(request, f"Client reassigned to {employee.employee_id}.")
+            return redirect("dashboard:calling-client-detail", pk=client.pk)
+        elif action == "delete":
+            if (
+                request.POST.get("confirm_delete") != client.client_id
+                or request.POST.get("confirm_consequences") != "on"
+            ):
+                messages.error(request, "Enter the client ID and confirm the deletion consequences.")
+                return redirect("dashboard:calling-client-detail", pk=client.pk)
+            with transaction.atomic():
+                locked_client = get_object_or_404(
+                    Client.objects.select_for_update(),
+                    pk=client.pk,
+                )
+                blockers = _client_delete_blockers(locked_client)
+                if not blockers:
+                    object_id = str(locked_client.pk)
+                    locked_client.delete()
+                    AdminActivity.objects.create(
+                        user=request.user.get_username(),
+                        action="staff_client_permanently_deleted",
+                        object_type=Client._meta.label,
+                        object_id=object_id,
+                        ip_address=request.META.get("REMOTE_ADDR") or None,
+                    )
+            if blockers:
+                messages.error(
+                    request,
+                    "This client has protected history and cannot be permanently deleted: "
+                    + ", ".join(blockers)
+                    + ". Archive it instead.",
+                )
+                return redirect("dashboard:calling-client-detail", pk=client.pk)
+            messages.success(request, "Eligible client deleted. Related request and enquiry records were retained.")
+            return redirect("dashboard:calling-clients")
+    requests = client.calling_requests.select_related(
+        "executive", "lead", "project", "enquiry", "assignment"
+    ).order_by("-created_at")
+    leads = Lead.objects.filter(interested_requests__client=client).select_related(
+        "assigned_employee"
+    ).distinct()
+    calls = LeadCall.objects.filter(
+        lead__interested_requests__client=client
+    ).select_related("lead", "employee").order_by("-called_at", "-pk")
+    call_count = calls.count()
+    enquiries = Enquiry.objects.filter(client=client).order_by("-created_at")
+    invoices = Invoice.objects.filter(client=client)
+    return render(
+        request,
+        "admin_dashboard/staff_generated_client_detail.html",
+        {
+            "section_title": f"Client {client.client_id}",
+            "client": client,
+            "form": form,
+            "employees": Employee.objects.filter(
+                role=Employee.Role.CALLING_EXECUTIVE,
+                status=Employee.Status.ACTIVE,
+                user__is_active=True,
+            ).order_by("employee_id"),
+            "requests": requests,
+            "leads": leads,
+            "calls": calls,
+            "call_count": call_count,
+            "enquiries": enquiries,
+            "invoices": invoices,
+            "projects": client.projects.all(),
+            "delete_blockers": _client_delete_blockers(client),
+        },
+    )
+
+
 @_administrator_required
 def interested_requests(request):
     items = InterestedClientRequest.objects.select_related(
@@ -2682,20 +3231,14 @@ def review_interested_request(request, pk):
                     if item.enquiry:
                         item.enquiry.status = Enquiry.Status.ACCEPTED
                         item.enquiry.save(update_fields=["status", "updated_at"])
-                    client = Client.objects.filter(email__iexact=item.email).exclude(email="").first()
-                    if client is None and item.contact_number:
-                        client = Client.objects.filter(phone=item.contact_number).first()
+                    client = item.client
                     if client is None:
-                        client = Client.objects.create(
-                            name=item.client_name[:160],
-                            company=item.business_name[:160],
-                            email=item.email,
-                            phone=item.contact_number[:32],
-                            address=item.location,
-                            status=Client.Status.PROSPECT,
-                            requirements=item.project_requirements,
-                            notes=item.additional_notes,
-                        )
+                        client, _ = _sync_shared_client_from_request(item, item.executive)
+                    client.approval_status = Client.ApprovalStatus.APPROVED
+                    client.save(update_fields=["approval_status", "updated_at"])
+                    if item.enquiry and item.enquiry.client_id != client.pk:
+                        item.enquiry.client = client
+                        item.enquiry.save(update_fields=["client", "updated_at"])
                     project = Project.objects.filter(source_enquiry=item.enquiry).first() if item.enquiry else None
                     if project is None:
                         service = item.service.casefold()
@@ -2724,6 +3267,20 @@ def review_interested_request(request, pk):
                 elif item.status == InterestedClientRequest.Status.REJECTED:
                     item.reviewed_by = request.user
                     item.reviewed_at = timezone.now()
+                    client = item.client
+                    if client:
+                        other_requests = client.calling_requests.exclude(pk=item.pk)
+                        if other_requests.filter(
+                            status=InterestedClientRequest.Status.APPROVED
+                        ).exists():
+                            client.approval_status = Client.ApprovalStatus.APPROVED
+                        elif other_requests.filter(
+                            status=InterestedClientRequest.Status.PENDING
+                        ).exists():
+                            client.approval_status = Client.ApprovalStatus.PENDING
+                        else:
+                            client.approval_status = Client.ApprovalStatus.REJECTED
+                        client.save(update_fields=["approval_status", "updated_at"])
                     if item.enquiry:
                         item.enquiry.status = Enquiry.Status.REJECTED
                         item.enquiry.save(update_fields=["status", "updated_at"])
@@ -2734,6 +3291,7 @@ def review_interested_request(request, pk):
                         employee=item.executive,
                         title=f"Client request {status_text}",
                         message=f"Your request for {item.client_name} has been {status_text}.",
+                        record_url=reverse("crm:clients"),
                     )
                 AdminActivity.objects.create(
                     user=request.user.get_username(),
