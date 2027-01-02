@@ -8,6 +8,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db import models, transaction
 from django.utils import timezone
 from django.utils.deconstruct import deconstructible
+from PIL import Image
 
 
 @deconstructible
@@ -17,6 +18,33 @@ class PrivateFileStorage(FileSystemStorage):
 
 
 private_storage = PrivateFileStorage()
+
+
+class ProfilePhotoStorage(FileSystemStorage):
+    def __new__(cls):
+        cloudinary_url = (
+            getattr(settings, "CLOUDINARY_URL", "")
+            or getattr(settings, "CLOUDINARY_CLOUD_NAME", "")
+        )
+        aws_bucket = getattr(settings, "AWS_STORAGE_BUCKET_NAME", "")
+        if cloudinary_url:
+            try:
+                from cloudinary_storage.storage import MediaCloudinaryStorage
+
+                return MediaCloudinaryStorage()
+            except ImportError:
+                pass
+        if aws_bucket:
+            try:
+                from storages.backends.s3 import S3Storage
+
+                return S3Storage()
+            except ImportError:
+                pass
+        return private_storage
+
+
+profile_photo_storage = ProfilePhotoStorage()
 
 
 def private_pdf_path(instance, filename):
@@ -49,17 +77,20 @@ def validate_profile_image(upload):
     if upload.size > max_bytes:
         raise ValidationError("Profile images must be 5 MB or smaller.")
     position = upload.tell()
-    header = upload.read(12)
-    upload.seek(position)
-    image_headers = (
-        b"\xff\xd8\xff",
-        b"\x89PNG\r\n\x1a\n",
-        b"GIF87a",
-        b"GIF89a",
-        b"RIFF",
-    )
-    if not header.startswith(image_headers):
-        raise ValidationError("Upload a valid PNG, JPEG, GIF, or WebP image.")
+    try:
+        with Image.open(upload) as image:
+            image.verify()
+        upload.seek(position)
+        with Image.open(upload) as image:
+            if image.format not in ("JPEG", "PNG", "WEBP"):
+                raise ValidationError("Upload a JPEG, PNG, or WebP image.")
+    except ValidationError:
+        raise
+    except Exception:
+        upload.seek(position)
+        raise ValidationError("Upload a valid JPEG, PNG, or WebP image.")
+    finally:
+        upload.seek(position)
 
 
 class Employee(models.Model):
@@ -109,7 +140,7 @@ class Employee(models.Model):
         validators=[MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("100.00"))],
     )
     profile_picture = models.FileField(
-        storage=private_storage,
+        storage=profile_photo_storage,
         upload_to=profile_picture_path,
         validators=[validate_profile_image],
         blank=True,
@@ -785,6 +816,7 @@ class PasswordSecurityEvent(models.Model):
         ACCOUNT_SUSPENDED = "account_suspended", "Account suspended"
         ACCOUNT_REACTIVATED = "account_reactivated", "Account reactivated"
         ACCOUNT_ARCHIVED = "account_archived", "Account archived"
+        ACCOUNT_SECURITY = "account_security", "Account security action"
 
     class ChangedBy(models.TextChoices):
         EMPLOYEE = "employee", "Employee"

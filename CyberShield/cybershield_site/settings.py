@@ -33,7 +33,40 @@ PRIVATE_FILE_ROOT = (
     else data_dir / "private"
 )
 PRIVATE_FILE_ROOT.mkdir(parents=True, exist_ok=True)
-PROFILE_PHOTO_STORAGE_CONFIGURED = bool(DEBUG or persistent_data_dir or private_file_root)
+cloudinary_configured = bool(
+    os.environ.get("CLOUDINARY_URL", "").strip()
+    or (
+        os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
+        and os.environ.get("CLOUDINARY_API_KEY", "").strip()
+        and os.environ.get("CLOUDINARY_API_SECRET", "").strip()
+    )
+)
+aws_configured = bool(
+    os.environ.get("AWS_STORAGE_BUCKET_NAME", "").strip()
+    and os.environ.get("AWS_ACCESS_KEY_ID", "").strip()
+    and os.environ.get("AWS_SECRET_ACCESS_KEY", "").strip()
+)
+PROFILE_PHOTO_STORAGE_CONFIGURED = bool(
+    DEBUG or persistent_data_dir or private_file_root or cloudinary_configured or aws_configured
+)
+CLOUDINARY_URL = os.environ.get("CLOUDINARY_URL", "").strip()
+CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
+CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "").strip()
+CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "").strip()
+CLOUDINARY_STORAGE = {
+    "cloud_name": CLOUDINARY_CLOUD_NAME,
+    "api_key": CLOUDINARY_API_KEY,
+    "api_secret": CLOUDINARY_API_SECRET,
+}
+AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME", "").strip()
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "").strip()
+AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "").strip()
+AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME", "").strip()
+AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "").strip()
+AWS_S3_SIGNATURE_VERSION = "s3v4"
+AWS_DEFAULT_ACL = None
+AWS_S3_FILE_OVERWRITE = False
+AWS_QUERYSTRING_AUTH = True
 
 if not SECRET_KEY and DEBUG:
     secret_file = data_dir / "django-secret.key"
@@ -74,6 +107,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "cloudinary_storage",
+    "cloudinary",
     "django_otp",
     "django_otp.plugins.otp_totp",
     "admin_security.apps.AdminSecurityConfig",

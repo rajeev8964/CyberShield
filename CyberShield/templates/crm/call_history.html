@@ -4,6 +4,13 @@
 {% block content %}
 <section class="panel">
     <p class="eyebrow">RECORDED CALL OUTCOMES</p>
+    <form class="filters" method="get">
+        <input type="search" name="search" value="{{ search }}" placeholder="Client, phone, or notes">
+        <input type="date" name="date_from" value="{{ date_from }}" aria-label="Call date from">
+        <input type="date" name="date_to" value="{{ date_to }}" aria-label="Call date to">
+        <select name="outcome"><option value="">All outcomes</option>{% for value,label in outcome_choices %}<option value="{{ value }}" {% if outcome == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="secondary-button" type="submit">Filter</button>
+    </form>
     {% if calls %}
     <div class="table-wrap"><table><thead><tr><th>Date / time</th><th>Lead</th><th>Outcome</th><th>Duration</th><th>Follow-up</th><th>Notes</th></tr></thead><tbody>
     {% for call in calls %}<tr><td>{{ call.called_at|date:"Y-m-d H:i T" }}</td><td>{{ call.lead.client_name }}<small>{{ call.lead.lead_id }}</small></td><td>{{ call.get_outcome_display }}</td><td>{% if call.duration_seconds %}{{ call.duration_seconds }} sec{% else %}—{% endif %}</td><td>{{ call.next_follow_up|default:"—" }}</td><td>{{ call.notes|default:"—" }}</td></tr>{% endfor %}

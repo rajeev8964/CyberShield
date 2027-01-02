@@ -69,10 +69,6 @@ class ExecutiveForm(forms.ModelForm):
 
     def clean_profile_picture(self):
         image = self.cleaned_data.get("profile_picture")
-        if image and not getattr(image, "_committed", False) and not settings.PROFILE_PHOTO_STORAGE_CONFIGURED:
-            raise forms.ValidationError(
-                "Photo upload requires the configured persistent Render disk."
-            )
         return image
 
 class ExecutiveCreateForm(forms.Form):
@@ -129,7 +125,7 @@ class ExecutiveProfileForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         for field in ("name", "email", "phone", "date_of_birth", "address", "city", "state", "postal_code"):
             self.fields[field].required = True
-        self.fields["profile_picture"].required = not bool(self.instance.profile_picture)
+        self.fields["profile_picture"].required = False
         self.fields["email"].widget.attrs["autocomplete"] = "email"
         self.fields["phone"].widget.attrs["autocomplete"] = "tel"
         self.fields["alternate_phone"].widget.attrs["autocomplete"] = "tel"
@@ -137,10 +133,6 @@ class ExecutiveProfileForm(forms.ModelForm):
 
     def clean_profile_picture(self):
         image = self.cleaned_data.get("profile_picture")
-        if image and not getattr(image, "_committed", False) and not settings.PROFILE_PHOTO_STORAGE_CONFIGURED:
-            raise forms.ValidationError(
-                "Profile photo uploads are unavailable until the administrator configures the persistent Render disk."
-            )
         return image
 
     def clean_phone(self):
@@ -406,8 +398,11 @@ class EmployeeAdministrativeActionForm(forms.Form):
             ("activate", "Activate"),
             ("suspend", "Suspend"),
             ("archive", "Archive"),
+            ("restore", "Restore archived"),
+            ("revoke_sessions", "Revoke existing sessions"),
             ("reset_password", "Generate temporary password"),
             ("force_password_change", "Require password change"),
+            ("delete", "Permanently delete"),
         )
     )
 

@@ -5,7 +5,7 @@ import io
 import json
 import secrets
 import string
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
@@ -17,6 +17,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm, PasswordResetForm
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.views import PasswordResetConfirmView
+from django.contrib.sessions.models import Session
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import ValidationError
 from django.core.mail import BadHeaderError
@@ -510,27 +511,91 @@ def staff_call_history(request):
     calls = LeadCall.objects.filter(
         employee=request.crm_employee
     ).select_related("lead")
+    search = request.GET.get("search", "").strip()
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
+    outcome = request.GET.get("outcome", "").strip()
+    if search:
+        calls = calls.filter(
+            Q(lead__client_name__icontains=search)
+            | Q(lead__phone__icontains=search)
+            | Q(notes__icontains=search)
+        )
+    if date_from:
+        calls = calls.filter(called_at__date__gte=date_from)
+    if date_to:
+        calls = calls.filter(called_at__date__lte=date_to)
+    if outcome in Lead.Status.values:
+        calls = calls.filter(outcome=outcome)
     return render(
         request,
         "crm/call_history.html",
-        {"employee": request.crm_employee, "calls": Paginator(calls, 50).get_page(request.GET.get("page"))},
+        {
+            "employee": request.crm_employee,
+            "calls": Paginator(calls, 50).get_page(request.GET.get("page")),
+            "search": search,
+            "date_from": date_from,
+            "date_to": date_to,
+            "outcome": outcome,
+            "outcome_choices": Lead.Status.choices,
+        },
     )
 
 
 @_executive_page
 def staff_follow_ups(request):
     employee = request.crm_employee
+    if request.method == "POST":
+        lead = get_object_or_404(
+            Lead,
+            pk=request.POST.get("lead"),
+            assigned_employee=employee,
+        )
+        action = request.POST.get("action")
+        if action == "complete":
+            lead.status = Lead.Status.CONTACTED
+            lead.next_follow_up = None
+            lead.save(update_fields=["status", "next_follow_up", "updated_at"])
+            LeadCall.objects.create(
+                lead=lead,
+                employee=employee,
+                outcome=Lead.Status.CONTACTED,
+                notes="Follow-up completed.",
+                called_at=timezone.now(),
+            )
+            messages.success(request, "Follow-up marked complete.")
+        elif action == "reschedule":
+            raw = request.POST.get("follow_up")
+            try:
+                scheduled = datetime.fromisoformat(raw)
+                if timezone.is_naive(scheduled):
+                    scheduled = timezone.make_aware(scheduled, timezone.get_current_timezone())
+                if scheduled <= timezone.now():
+                    raise ValueError
+            except (TypeError, ValueError):
+                messages.error(request, "Choose a valid future follow-up date and time.")
+                return redirect("crm:follow-ups")
+            lead.next_follow_up = scheduled
+            lead.save(update_fields=["next_follow_up", "updated_at"])
+            messages.success(request, "Follow-up rescheduled.")
+        return redirect("crm:follow-ups")
     assigned = Lead.objects.filter(
         assigned_employee=employee,
         status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
         next_follow_up__isnull=False,
     )
     now = timezone.now()
+    today_start = timezone.make_aware(
+        datetime.combine(timezone.localdate(), datetime.min.time()),
+        timezone.get_current_timezone(),
+    )
+    today_end = today_start + timedelta(days=1)
     return render(
         request,
         "crm/follow_ups.html",
         {
             "employee": employee,
+            "today": assigned.filter(next_follow_up__gte=today_start, next_follow_up__lt=today_end),
             "overdue": assigned.filter(next_follow_up__lte=now),
             "upcoming": assigned.filter(next_follow_up__gt=now),
             "completed": LeadCall.objects.filter(
@@ -772,6 +837,11 @@ def submit_interest_request(request, pk):
 @_executive_page
 def executive_profile(request):
     employee = request.crm_employee
+    if request.method == "POST" and request.POST.get("remove_photo"):
+        if employee.profile_picture:
+            employee.profile_picture.delete(save=True)
+        messages.success(request, "Your profile photo was removed.")
+        return redirect("crm:profile")
     profile_form = ExecutiveProfileForm(
         request.POST or None,
         request.FILES or None,
@@ -779,7 +849,20 @@ def executive_profile(request):
     )
     if request.method == "POST" and profile_form.is_valid():
         employee = profile_form.save(commit=False)
-        employee.profile_completed = True
+        if request.POST.get("remove_photo") and employee.profile_picture:
+            employee.profile_picture.delete(save=False)
+        employee.profile_completed = all(
+            (
+                bool(employee.name.strip()),
+                bool(employee.email),
+                bool(employee.phone.strip()),
+                bool(employee.date_of_birth),
+                bool(employee.address.strip()),
+                bool(employee.city.strip()),
+                bool(employee.state.strip()),
+                bool(employee.postal_code.strip()),
+            )
+        )
         employee.save()
         request.user.email = employee.email or ""
         names = employee.name.split(maxsplit=1)
@@ -801,6 +884,18 @@ def executive_profile(request):
         )
         messages.success(request, "Your employee profile is complete.")
         return redirect("crm:dashboard")
+    missing_fields = []
+    required_values = (
+        ("Full name", employee.name),
+        ("Email address", employee.email),
+        ("Phone number", employee.phone),
+        ("Date of birth", employee.date_of_birth),
+        ("Address", employee.address),
+        ("City", employee.city),
+        ("State", employee.state),
+        ("Postal code", employee.postal_code),
+    )
+    missing_fields = [label for label, value in required_values if not value]
     return render(
         request,
         "crm/profile.html",
@@ -808,6 +903,7 @@ def executive_profile(request):
             "employee": employee,
             "profile_form": profile_form,
             "photo_storage_ready": settings.PROFILE_PHOTO_STORAGE_CONFIGURED,
+            "missing_profile_fields": missing_fields,
         },
     )
 
@@ -1137,6 +1233,19 @@ def _executive_create(request):
     )
 
 
+def _revoke_employee_sessions(employee):
+    if not employee.user_id:
+        return 0
+    revoked = 0
+    user_id = str(employee.user_id)
+    for session in Session.objects.all().iterator():
+        data = session.get_decoded()
+        if str(data.get("_auth_user_id")) == user_id:
+            session.delete()
+            revoked += 1
+    return revoked
+
+
 @_administrator_required
 @require_POST
 def executive_action(request, pk):
@@ -1205,6 +1314,7 @@ def executive_action(request, pk):
                 f"Administrator {request.user.get_username()} reset credentials for {employee.employee_id}.",
                 employee,
             )
+        _revoke_employee_sessions(employee)
         response = render(
             request,
             "admin_dashboard/temporary_credentials.html",
@@ -1230,6 +1340,58 @@ def executive_action(request, pk):
         )
         event_kind = PasswordSecurityEvent.Kind.FORCED_CHANGE
         message = "A password change is now required at the employee's next login."
+    elif action == "revoke_sessions":
+        revoked = _revoke_employee_sessions(employee)
+        event_kind = PasswordSecurityEvent.Kind.ACCOUNT_SECURITY
+        message = f"{revoked} existing employee session(s) revoked."
+    elif action == "delete":
+        if not request.user.is_superuser:
+            messages.error(request, "Permanent deletion requires a Django superuser.")
+            return redirect("dashboard:calling-executives")
+        if employee.user_id and (employee.user.is_staff or employee.user.is_superuser):
+            messages.error(request, "Founder, administrator, and superuser accounts cannot be deleted.")
+            return redirect("dashboard:calling-executives")
+        if request.POST.get("confirm_delete") != employee.employee_id:
+            messages.error(request, "Permanent deletion was not confirmed. Enter the employee ID exactly.")
+            return redirect("dashboard:calling-executives")
+        blocked_counts = {
+            "call history": employee.lead_calls.count(),
+            "client requests": employee.interested_requests.count(),
+            "commissions": employee.commissions.count(),
+        }
+        blocked = {name: count for name, count in blocked_counts.items() if count}
+        if blocked:
+            detail = ", ".join(f"{count} {name}" for name, count in blocked.items())
+            messages.error(
+                request,
+                f"Deletion blocked to preserve business history: {detail}. Archive this employee instead.",
+            )
+            return redirect("dashboard:calling-executives")
+        employee.lead_assignments.all().delete()
+        if employee.profile_picture:
+            employee.profile_picture.delete(save=False)
+        _revoke_employee_sessions(employee)
+        user = employee.user
+        employee.delete()
+        if user:
+            user.delete()
+        AdminActivity.objects.create(
+            user=request.user.get_username(),
+            action="executive_permanently_deleted",
+            object_type=Employee._meta.label,
+            object_id=str(pk),
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+        messages.success(request, "Eligible employee account permanently deleted.")
+        return redirect("dashboard:calling-executives")
+    elif action == "restore":
+        employee.status = Employee.Status.ACTIVE
+        if employee.user_id:
+            employee.user.is_active = True
+            employee.user.save(update_fields=["is_active"])
+        employee.save(update_fields=["status", "updated_at"])
+        event_kind = PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+        message = "Archived employee account restored and activated."
     else:
         status_by_action = {
             "activate": Employee.Status.ACTIVE,
@@ -1241,6 +1403,8 @@ def executive_action(request, pk):
             employee.user.is_active = action == "activate"
             employee.user.save(update_fields=["is_active"])
         employee.save(update_fields=["status", "updated_at"])
+        if action in ("suspend", "archive"):
+            _revoke_employee_sessions(employee)
         if action == "activate":
             ExecutiveNotification.objects.create(
                 employee=employee,
@@ -1249,8 +1413,12 @@ def executive_action(request, pk):
             )
         event_kind = (
             PasswordSecurityEvent.Kind.ACCOUNT_SUSPENDED
-            if action in ("suspend", "archive")
-            else PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+            if action == "suspend"
+            else (
+                PasswordSecurityEvent.Kind.ACCOUNT_ARCHIVED
+                if action == "archive"
+                else PasswordSecurityEvent.Kind.ACCOUNT_REACTIVATED
+            )
         )
         message = {
             "activate": "Employee account activated.",

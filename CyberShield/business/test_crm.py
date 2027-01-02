@@ -11,6 +11,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
+from PIL import Image
 
 from .models import (
     CallingAdminNotification,
@@ -33,6 +34,11 @@ from .models import (
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class CallingExecutiveCRMTests(TestCase):
+    def valid_png(self, name="profile.png"):
+        output = io.BytesIO()
+        Image.new("RGB", (2, 2), color=(0, 120, 220)).save(output, format="PNG")
+        return SimpleUploadedFile(name, output.getvalue(), content_type="image/png")
+
     def setUp(self):
         User = get_user_model()
         self.executive_user = User.objects.create_user(
@@ -216,11 +222,7 @@ class CallingExecutiveCRMTests(TestCase):
                 "state": "Madhya Pradesh",
                 "postal_code": "474002",
                 "emergency_contact": "",
-                "profile_picture": SimpleUploadedFile(
-                    "new-profile.png",
-                    b"\x89PNG\r\n\x1a\n" + b"\x00" * 24,
-                    content_type="image/png",
-                ),
+                "profile_picture": self.valid_png("new-profile.png"),
             },
         )
         self.assertRedirects(completed, reverse("crm:dashboard"))
@@ -409,6 +411,57 @@ class CallingExecutiveCRMTests(TestCase):
         response = self.client.get(reverse("crm:dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(urlsplit(response.url).path, reverse("crm:login"))
+
+    def test_admin_can_archive_restore_revoke_and_safely_delete_test_employee(self):
+        self.client.force_login(self.admin)
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee_row = listing.context["employees"][0]
+
+        archive = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {"action_token": employee_row.action_token, "action": "archive"},
+        )
+        self.assertRedirects(archive, reverse("dashboard:calling-executives"))
+        self.employee.refresh_from_db()
+        self.executive_user.refresh_from_db()
+        self.assertEqual(self.employee.status, Employee.Status.ARCHIVED)
+        self.assertFalse(self.executive_user.is_active)
+
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee_row = listing.context["employees"][0]
+        restore = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {"action_token": employee_row.action_token, "action": "restore"},
+        )
+        self.assertRedirects(restore, reverse("dashboard:calling-executives"))
+        self.employee.refresh_from_db()
+        self.executive_user.refresh_from_db()
+        self.assertEqual(self.employee.status, Employee.Status.ACTIVE)
+        self.assertTrue(self.executive_user.is_active)
+
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee_row = listing.context["employees"][0]
+        revoke = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {"action_token": employee_row.action_token, "action": "revoke_sessions"},
+        )
+        self.assertRedirects(revoke, reverse("dashboard:calling-executives"))
+
+        listing = self.client.get(reverse("dashboard:calling-executives"))
+        employee_row = listing.context["employees"][0]
+        delete = self.client.post(
+            reverse("dashboard:calling-executive-action", args=(self.employee.pk,)),
+            {
+                "action_token": employee_row.action_token,
+                "action": "delete",
+                "confirm_delete": self.employee.employee_id,
+            },
+        )
+        self.assertRedirects(delete, reverse("dashboard:calling-executives"))
+        self.assertFalse(Employee.objects.filter(pk=self.employee.pk).exists())
+        self.assertFalse(
+            get_user_model().objects.filter(pk=self.executive_user.pk).exists()
+        )
 
     def test_admin_password_reset_shows_a_fresh_one_time_temporary_credential(self):
         self.client.force_login(self.admin)
@@ -776,11 +829,7 @@ class CallingExecutiveCRMTests(TestCase):
                 "state": "Madhya Pradesh",
                 "postal_code": "474001",
                 "emergency_contact": "",
-                "profile_picture": SimpleUploadedFile(
-                    "profile.png",
-                    b"\x89PNG\r\n\x1a\n" + b"\x00" * 24,
-                    content_type="image/png",
-                ),
+                "profile_picture": self.valid_png(),
             },
         )
         self.assertRedirects(response, reverse("crm:dashboard"))

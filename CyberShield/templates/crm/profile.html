@@ -6,7 +6,8 @@
     <p class="eyebrow">{% if employee.profile_completed %}EMPLOYEE DETAILS{% else %}PROFILE COMPLETION REQUIRED{% endif %}</p>
     <h2>Personal profile</h2>
     <p>Employee ID, role, joining date, commission, and account status are managed by an administrator. Contact and emergency details are visible only to authorized administrators.</p>
-    {% if not photo_storage_ready %}<p class="message warning">Profile-photo uploads are disabled until Cyber Shield configures a persistent Render disk. Contact an administrator.</p>{% endif %}
+    {% if not photo_storage_ready %}<p class="message warning">External photo storage is not configured. The optional photo can be saved only when persistent storage is available.</p>{% endif %}
+    {% if missing_profile_fields %}<div class="message warning"><strong>Missing required fields:</strong> {{ missing_profile_fields|join:", " }}</div>{% endif %}
     <dl class="profile-readonly">
         <dt>Employee ID</dt><dd>{{ employee.employee_id }}</dd>
         <dt>Role</dt><dd>Calling Executive</dd>
@@ -15,6 +16,10 @@
     </dl>
     {% if employee.profile_picture %}
     <img class="profile-photo" src="{% url 'crm:profile-photo' %}" alt="Your profile photo">
+    <form method="post">
+        {% csrf_token %}
+        <button class="secondary-button" type="submit" name="remove_photo" value="1" onclick="return confirm('Remove your profile photo?');">Remove photo</button>
+    </form>
     {% endif %}
     <form method="post" enctype="multipart/form-data">
         {% csrf_token %}

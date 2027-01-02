@@ -3,6 +3,9 @@
 {% block heading %}My follow-ups{% endblock %}
 {% block content %}
 <div class="crm-two-col">
+    <section class="panel"><p class="eyebrow">TODAY</p><h2>Today's follow-ups</h2>
+        {% for lead in today %}<div class="reminder-row"><strong>{{ lead.client_name }}</strong><small>{{ lead.next_follow_up|date:"Y-m-d H:i T" }} · {{ lead.phone }}</small><form method="post">{% csrf_token %}<input type="hidden" name="lead" value="{{ lead.pk }}"><input type="datetime-local" name="follow_up" aria-label="Reschedule"><button class="small-button" name="action" value="reschedule">Reschedule</button><button class="small-button" name="action" value="complete">Complete</button></form></div>{% empty %}<div class="empty-state compact"><p>No follow-ups due today.</p></div>{% endfor %}
+    </section>
     <section class="panel"><p class="eyebrow">ACTION REQUIRED</p><h2>Overdue follow-ups</h2>
         {% for lead in overdue %}<a class="reminder-row" href="{% url 'crm:lead-call' lead.pk %}"><strong>{{ lead.client_name }}</strong><small>{{ lead.next_follow_up|date:"Y-m-d H:i T" }} · {{ lead.phone }}</small></a>{% empty %}<div class="empty-state compact"><p>No overdue follow-ups.</p></div>{% endfor %}
     </section>
