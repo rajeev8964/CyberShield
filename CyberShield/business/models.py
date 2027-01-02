@@ -1,9 +1,11 @@
 import uuid
 from decimal import Decimal
+from zipfile import BadZipFile, ZipFile
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
+from django.core.files.storage import Storage
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, transaction
 from django.utils import timezone
@@ -18,6 +20,51 @@ class PrivateFileStorage(FileSystemStorage):
 
 
 private_storage = PrivateFileStorage()
+
+
+@deconstructible
+class PrivateAssignmentStorage(Storage):
+    def __init__(self):
+        if settings.DEBUG or getattr(settings, "CYBERSHIELD_PERSISTENT_DATA_DIR", "") or getattr(
+            settings, "CYBERSHIELD_PRIVATE_FILE_ROOT", ""
+        ):
+            self.backend = private_storage
+        elif getattr(settings, "AWS_STORAGE_BUCKET_NAME", ""):
+            from storages.backends.s3 import S3Storage
+
+            self.backend = S3Storage()
+        else:
+            self.backend = private_storage
+
+    def _open(self, name, mode="rb"):
+        return self.backend.open(name, mode)
+
+    def _save(self, name, content):
+        return self.backend.save(name, content)
+
+    def delete(self, name):
+        return self.backend.delete(name)
+
+    def exists(self, name):
+        return self.backend.exists(name)
+
+    def size(self, name):
+        return self.backend.size(name)
+
+    def path(self, name):
+        return self.backend.path(name)
+
+    def get_accessed_time(self, name):
+        return self.backend.get_accessed_time(name)
+
+    def get_created_time(self, name):
+        return self.backend.get_created_time(name)
+
+    def get_modified_time(self, name):
+        return self.backend.get_modified_time(name)
+
+
+assignment_storage = PrivateAssignmentStorage()
 
 
 class ProfilePhotoStorage(FileSystemStorage):
@@ -59,6 +106,45 @@ def project_document_path(instance, filename):
 
 def profile_picture_path(instance, filename):
     return f"profiles/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.upload"
+
+
+def assignment_document_path(instance, filename):
+    suffix = filename.rsplit(".", 1)[-1].lower()
+    return f"calling-assignments/{instance.assignment_id}/{uuid.uuid4().hex}.{suffix}"
+
+
+def validate_assignment_document(upload):
+    max_bytes = int(getattr(settings, "CALLING_ASSIGNMENT_MAX_FILE_BYTES", 20 * 1024 * 1024))
+    if upload.size > max_bytes:
+        maximum_mb = (max_bytes + 1024 * 1024 - 1) // (1024 * 1024)
+        raise ValidationError(f"Assignment files must be {maximum_mb} MB or smaller.")
+    position = upload.tell()
+    signature = upload.read(8)
+    upload.seek(position)
+    extension = upload.name.rsplit(".", 1)[-1].lower()
+    if extension == "pdf" and signature.startswith(b"%PDF-"):
+        return
+    if extension == "csv":
+        try:
+            upload.read().decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise ValidationError("CSV assignment files must use UTF-8 encoding.") from error
+        finally:
+            upload.seek(position)
+        return
+    if extension == "xlsx":
+        try:
+            with ZipFile(upload) as archive:
+                names = set(archive.namelist())
+                if "[Content_Types].xml" in names and any(
+                    name.startswith("xl/worksheets/") for name in names
+                ):
+                    return
+        except (BadZipFile, OSError):
+            pass
+        finally:
+            upload.seek(position)
+    raise ValidationError("Upload a valid PDF, .xlsx workbook, or UTF-8 CSV file.")
 
 
 def validate_private_pdf(upload):
@@ -902,6 +988,13 @@ class Lead(models.Model):
         on_delete=models.SET_NULL,
         related_name="calling_leads",
     )
+    assignment = models.ForeignKey(
+        "LeadAssignmentBatch",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="leads",
+    )
     assigned_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -978,6 +1071,141 @@ class LeadAssignment(models.Model):
         return f"{self.lead.lead_id} → {self.employee.name}"
 
 
+class LeadAssignmentBatch(models.Model):
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        COMPLETED = "completed", "Completed"
+        REVOKED = "revoked", "Revoked"
+        ARCHIVED = "archived", "Archived"
+
+    employee = models.ForeignKey(
+        Employee, on_delete=models.PROTECT, related_name="lead_batches"
+    )
+    title = models.CharField(max_length=180)
+    priority = models.CharField(
+        max_length=12, choices=Priority.choices, default=Priority.NORMAL
+    )
+    deadline = models.DateTimeField(null=True, blank=True)
+    instructions = models.TextField(blank=True, max_length=3000)
+    notes = models.TextField(blank=True, max_length=3000)
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.ACTIVE
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_calling_assignments",
+    )
+    assigned_at = models.DateTimeField(default=timezone.now)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-assigned_at", "-pk"]
+
+    @property
+    def imported_lead_count(self):
+        return self.leads.filter(assigned_employee=self.employee).count()
+
+    @property
+    def completed_lead_count(self):
+        return self.leads.filter(assigned_employee=self.employee).filter(
+            status__in=(
+                Lead.Status.CONTACTED,
+                Lead.Status.INTERESTED,
+                Lead.Status.NOT_INTERESTED,
+                Lead.Status.NO_ANSWER,
+                Lead.Status.BUSY,
+                Lead.Status.NOT_REACHABLE,
+                Lead.Status.INVALID_NUMBER,
+                Lead.Status.WRONG_NUMBER,
+                Lead.Status.PROPOSAL,
+                Lead.Status.CONVERTED,
+                Lead.Status.DO_NOT_CALL,
+            )
+        ).count()
+
+    @property
+    def pending_lead_count(self):
+        return self.leads.filter(
+            assigned_employee=self.employee,
+            status__in=(
+                Lead.Status.NEW,
+                Lead.Status.NOT_CALLED,
+                Lead.Status.FOLLOW_UP,
+                Lead.Status.CALL_BACK_LATER,
+            ),
+        ).count()
+
+    @property
+    def recorded_call_count(self):
+        return LeadCall.objects.filter(
+            lead__assignment=self,
+            employee=self.employee,
+        ).count()
+
+    @property
+    def interested_count(self):
+        return self.leads.filter(
+            assigned_employee=self.employee,
+            status=Lead.Status.INTERESTED,
+        ).count()
+
+    @property
+    def follow_up_count(self):
+        return self.leads.filter(
+            assigned_employee=self.employee,
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER),
+        ).count()
+
+    @property
+    def progress_percent(self):
+        total = self.imported_lead_count
+        return round(self.completed_lead_count * 100 / total) if total else 0
+
+    def __str__(self):
+        return f"{self.title} · {self.employee.employee_id}"
+
+
+class LeadAssignmentDocument(models.Model):
+    assignment = models.ForeignKey(
+        LeadAssignmentBatch, on_delete=models.CASCADE, related_name="documents"
+    )
+    file = models.FileField(
+        storage=assignment_storage,
+        upload_to=assignment_document_path,
+        validators=[validate_assignment_document],
+    )
+    original_filename = models.CharField(max_length=255)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="uploaded_calling_documents",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+    @property
+    def extension(self):
+        return self.original_filename.rsplit(".", 1)[-1].lower()
+
+    def __str__(self):
+        return self.original_filename
+
+
 class LeadCall(models.Model):
     lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="calls")
     employee = models.ForeignKey(
@@ -1033,6 +1261,13 @@ class InterestedClientRequest(models.Model):
     )
     executive = models.ForeignKey(
         Employee, on_delete=models.PROTECT, related_name="interested_requests"
+    )
+    assignment = models.ForeignKey(
+        "LeadAssignmentBatch",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="interested_requests",
     )
     enquiry = models.OneToOneField(
         Enquiry, null=True, blank=True, on_delete=models.SET_NULL,
@@ -1192,6 +1427,7 @@ class CallingAdminNotification(models.Model):
         PASSWORD_CHANGED = "password_changed", "Employee password changed"
         INTERESTED_REQUEST = "interested_request", "Interested client request"
         ACCOUNT_SECURITY = "account_security", "Employee account security"
+        ASSIGNMENT_COMPLETED = "assignment_completed", "Lead assignment completed"
 
     employee = models.ForeignKey(
         Employee,

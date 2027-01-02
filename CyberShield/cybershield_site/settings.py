@@ -16,6 +16,8 @@ NEW_YEAR_POPUP_ENABLED = os.environ.get(
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 persistent_data_dir = os.environ.get("CYBERSHIELD_PERSISTENT_DATA_DIR", "").strip()
 private_file_root = os.environ.get("CYBERSHIELD_PRIVATE_FILE_ROOT", "").strip()
+CYBERSHIELD_PERSISTENT_DATA_DIR = persistent_data_dir
+CYBERSHIELD_PRIVATE_FILE_ROOT = private_file_root
 data_dir = Path(
     os.environ.get(
         "CYBERSHIELD_DATA_DIR",
@@ -67,6 +69,17 @@ AWS_S3_SIGNATURE_VERSION = "s3v4"
 AWS_DEFAULT_ACL = None
 AWS_S3_FILE_OVERWRITE = False
 AWS_QUERYSTRING_AUTH = True
+CALLING_ASSIGNMENT_MAX_FILE_BYTES = int(
+    os.environ.get("CALLING_ASSIGNMENT_MAX_FILE_BYTES", str(20 * 1024 * 1024))
+)
+CALLING_ASSIGNMENT_MAX_TOTAL_BYTES = int(
+    os.environ.get("CALLING_ASSIGNMENT_MAX_TOTAL_BYTES", str(50 * 1024 * 1024))
+)
+if CALLING_ASSIGNMENT_MAX_FILE_BYTES < 1 or CALLING_ASSIGNMENT_MAX_TOTAL_BYTES < 1:
+    raise ImproperlyConfigured("Calling assignment upload limits must be positive byte counts.")
+CALLING_ASSIGNMENT_STORAGE_CONFIGURED = bool(
+    DEBUG or persistent_data_dir or private_file_root or aws_configured
+)
 
 if not SECRET_KEY and DEBUG:
     secret_file = data_dir / "django-secret.key"

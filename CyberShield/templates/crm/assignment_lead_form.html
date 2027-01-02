@@ -1,0 +1,10 @@
+{% extends "crm/base.html" %}
+{% block title %}Add assignment contact{% endblock %}
+{% block heading %}Add authorized contact{% endblock %}
+{% block content %}
+<section class="panel">
+    <p class="eyebrow">{{ assignment.title }}</p>
+    <p>Submit a verified contact from the assigned document. Do not add a contact unless outreach is authorized.</p>
+    <form method="post">{% csrf_token %}{{ form.as_p }}<button class="primary-button" type="submit">Add to My Leads</button></form>
+</section>
+{% endblock %}

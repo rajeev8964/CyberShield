@@ -8,7 +8,7 @@
     {% if employees %}
     <div class="table-wrap"><table><thead><tr><th>Employee</th><th>Contact</th><th>Joined / last login</th><th>Performance</th><th>Password security</th><th>Status / actions</th></tr></thead><tbody>
     {% for employee in employees %}<tr>
-        <td>{% if employee.profile_picture %}<img class="employee-thumb" src="{% url 'dashboard:calling-executive-photo' employee.pk %}" alt="{{ employee.name }} profile photo">{% endif %}<strong>{{ employee.employee_id }}</strong><small>{{ employee.name|default:"Profile incomplete" }}</small><small>Profile: {% if employee.profile_completed %}Complete{% else %}Incomplete{% endif %}</small><a href="{% url 'dashboard:calling-executive-edit' employee.pk %}">View / edit</a></td>
+        <td>{% if employee.profile_picture %}<img class="employee-thumb" src="{% url 'dashboard:calling-executive-photo' employee.pk %}" alt="{{ employee.name }} profile photo">{% endif %}<strong>{{ employee.employee_id }}</strong><small>{{ employee.name|default:"Profile incomplete" }}</small><small>Profile: {% if employee.profile_completed %}Complete{% else %}Incomplete{% endif %}</small><a href="{% url 'dashboard:calling-executive-edit' employee.pk %}">View / edit</a><a class="button" href="{% url 'dashboard:calling-assignment-add-for-employee' employee.pk %}">Assign Leads</a></td>
         <td>{{ employee.email|default:"Not provided" }}<small>{{ employee.phone|default:"No phone" }}</small><small>{{ employee.alternate_phone|default:"" }}</small></td>
         <td>{{ employee.joined_at|default:"—" }}<small>Last login: {{ employee.user.last_login|default:"Never" }}</small></td>
         <td>{{ employee.lead_count }} assigned · {{ employee.call_count }} calls<small>{{ employee.calling_target }} calls / month · {{ employee.commission_rate }}%</small></td>
@@ -19,6 +19,10 @@
     </tr>{% endfor %}
     </tbody></table></div>
     {% else %}<div class="empty-state"><h3>No calling executives yet</h3><p>Create an administrator-managed account to begin assigning leads.</p></div>{% endif %}
+</section>
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">ASSIGNMENT TRACKING</p><h2>Employee lead assignments</h2></div><a class="button" href="{% url 'dashboard:calling-assignments' %}">View all assignments</a></div>
+    <p>Upload private documents, preview spreadsheets, map columns, and confirm lead imports for a selected employee.</p>
 </section>
 <section class="content-panel">
     <div class="section-heading"><div><p class="eyebrow">LEAD WORKFLOW</p><h2>Assign or reassign leads</h2></div><span><a href="{% url 'dashboard:calling-leads-add' %}">Create one lead</a> · <a href="{% url 'dashboard:calling-leads-import' %}">Import leads</a></span></div>

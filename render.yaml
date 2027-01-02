@@ -65,5 +65,9 @@ services:
         sync: false
       - key: AWS_S3_ENDPOINT_URL
         value: ""
+      - key: CALLING_ASSIGNMENT_MAX_FILE_BYTES
+        value: "20971520"
+      - key: CALLING_ASSIGNMENT_MAX_TOTAL_BYTES
+        value: "52428800"
       - key: EMAIL_FROM_NAME
         value: Cyber Shield Security

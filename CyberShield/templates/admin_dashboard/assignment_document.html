@@ -1,0 +1,18 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">{{ assignment.employee.employee_id }} · {{ assignment.title }}</p><h2>{{ document.original_filename }}</h2></div><a href="{% url 'dashboard:calling-assignment-detail' assignment.pk %}">Back to assignment</a></div>
+    {% if error %}<p class="message error">{{ error }}</p>{% endif %}
+    <p>Private {{ document.extension|upper }} document. Uploaded {{ document.created_at }}.</p>
+    <a class="button button-primary" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}">Download original</a>
+    {% if document.extension == "pdf" %}
+        <a class="button" target="_blank" rel="noopener" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}?preview=1">Open PDF preview</a>
+        <h3>Extracted selectable text for administrator review</h3><p>Text extraction is a review aid only; no PDF contact is automatically imported.</p><pre class="document-text">{{ extracted_text }}</pre>
+    {% elif headers %}
+        <h3>Spreadsheet preview{% if worksheet_name %} · {{ worksheet_name }}{% endif %}</h3>
+        <div class="table-wrap"><table><thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in preview %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+        {% if document.extension == "xlsx" %}<nav>{% for sheet in sheets %}<a class="button" href="?sheet={{ sheet|urlencode }}">{{ sheet }}</a>{% endfor %}</nav>{% endif %}
+        <a class="button" href="{% url 'dashboard:calling-assignment-document-import' document.pk %}">Map and import leads</a>
+    {% endif %}
+</section>
+{% endblock %}

@@ -24,7 +24,7 @@ from django.core.mail import BadHeaderError
 from smtplib import SMTPException
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
+from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
@@ -44,13 +44,16 @@ from admin_security.models import AdminLoginThrottle
 
 from .crm_forms import (
     CommissionRuleForm,
+    AssignmentLeadForm,
     EmployeeAdministrativeActionForm,
     ExecutiveCreateForm,
     ExecutiveForm,
     ExecutiveProfileForm,
+    LeadAssignmentEditForm,
     InterestedClientRequestForm,
     InterestedRequestReviewForm,
     LeadAssignmentForm,
+    LeadAssignmentBatchForm,
     LeadCallForm,
     LeadCreateForm,
     employee_for_user,
@@ -66,6 +69,8 @@ from .models import (
     ExecutiveNotification,
     InterestedClientRequest,
     Lead,
+    LeadAssignmentBatch,
+    LeadAssignmentDocument,
     LeadImport,
     LeadAssignment,
     LeadCall,
@@ -480,9 +485,32 @@ def executive_dashboard(request):
 @_executive_page
 def staff_leads(request):
     employee = request.crm_employee
-    leads = Lead.objects.filter(assigned_employee=employee)
+    all_leads = Lead.objects.filter(assigned_employee=employee)
+    lead_counts = {
+        "pending": all_leads.filter(
+            status__in=(Lead.Status.NEW, Lead.Status.NOT_CALLED)
+        ).count(),
+        "completed": all_leads.filter(
+            status__in=COMPLETED_CALL_OUTCOMES
+        ).exclude(status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)).count(),
+        "interested": all_leads.filter(status=Lead.Status.INTERESTED).count(),
+        "follow_up": all_leads.filter(
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+        ).count(),
+    }
+    leads = all_leads
+    assignment_filter = request.GET.get("assignment", "").strip()
+    assignment = None
+    if assignment_filter:
+        assignment = get_object_or_404(
+            LeadAssignmentBatch,
+            pk=assignment_filter,
+            employee=employee,
+        )
+        leads = leads.filter(assignment=assignment)
     search = request.GET.get("search", "").strip()
     status_filter = request.GET.get("status", "").strip()
+    bucket = request.GET.get("bucket", "").strip()
     if search:
         leads = leads.filter(
             Q(lead_id__icontains=search)
@@ -492,18 +520,157 @@ def staff_leads(request):
         )
     if status_filter in Lead.Status.values:
         leads = leads.filter(status=status_filter)
+    if bucket == "pending":
+        leads = leads.filter(status__in=(Lead.Status.NEW, Lead.Status.NOT_CALLED))
+    elif bucket == "completed":
+        leads = leads.filter(
+            status__in=COMPLETED_CALL_OUTCOMES
+        ).exclude(status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER))
+    elif bucket == "interested":
+        leads = leads.filter(status=Lead.Status.INTERESTED)
+    elif bucket == "follow_up":
+        leads = leads.filter(
+            status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+        )
     page = Paginator(leads, 50).get_page(request.GET.get("page"))
+    assignments = list(
+        LeadAssignmentBatch.objects.filter(employee=employee).exclude(
+            status__in=(LeadAssignmentBatch.Status.REVOKED, LeadAssignmentBatch.Status.ARCHIVED)
+        ).prefetch_related("documents")
+    )
+    now = timezone.now()
+    today = timezone.localdate()
+    for assignment in assignments:
+        if (
+            assignment.status == LeadAssignmentBatch.Status.ACTIVE
+            and assignment.deadline
+            and assignment.deadline.date() <= today + timedelta(days=1)
+        ):
+            overdue = assignment.deadline <= now
+            title = "Assignment overdue" if overdue else "Assignment deadline approaching"
+            message = (
+                f"Assignment reminder {assignment.pk}: {assignment.title} "
+                f"{'is overdue' if overdue else 'is due soon'}."
+            )
+            if not employee.crm_notifications.filter(
+                title=title,
+                message=message,
+                created_at__date=today,
+            ).exists():
+                ExecutiveNotification.objects.create(
+                    employee=employee,
+                    title=title,
+                    message=message,
+                )
     return render(
         request,
         "crm/leads.html",
         {
             "employee": employee,
             "leads": page,
+            "assignments": assignments,
+            "assignment_filter": assignment,
             "status_choices": Lead.Status.choices,
             "search": search,
             "status_filter": status_filter,
+            "bucket": bucket,
+            "lead_counts": lead_counts,
         },
     )
+
+
+@_executive_page
+def staff_assignment_lead_create(request, pk):
+    employee = request.crm_employee
+    assignment = get_object_or_404(
+        LeadAssignmentBatch,
+        pk=pk,
+        employee=employee,
+        status=LeadAssignmentBatch.Status.ACTIVE,
+    )
+    form = AssignmentLeadForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        lead = form.save(commit=False)
+        digits = "".join(character for character in lead.phone if character.isdigit())
+        existing = Lead.objects.only("phone", "email").iterator()
+        if any(
+            "".join(ch for ch in item.phone if ch.isdigit()) == digits
+            or (
+                lead.email
+                and item.email
+                and item.email.casefold() == lead.email.casefold()
+            )
+            for item in existing
+        ):
+            form.add_error("phone", "A lead with this phone number or email already exists.")
+        else:
+            lead.assigned_employee = employee
+            lead.assigned_at = timezone.now()
+            lead.assignment = assignment
+            lead.created_by = request.user
+            lead.outreach_authorized = form.cleaned_data["outreach_authorized"]
+            lead.save()
+            LeadAssignment.objects.create(
+                lead=lead,
+                employee=employee,
+                assigned_by=assignment.assigned_by,
+            )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="assignment_lead_added_by_employee",
+                object_type=Lead._meta.label,
+                object_id=str(lead.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            messages.success(request, "Client contact added to this assignment.")
+            return redirect("crm:leads")
+    return render(
+        request,
+        "crm/assignment_lead_form.html",
+        {"employee": employee, "assignment": assignment, "form": form},
+    )
+
+
+@_executive_page
+@require_POST
+def staff_assignment_complete(request, pk):
+    employee = request.crm_employee
+    assignment = get_object_or_404(
+        LeadAssignmentBatch,
+        pk=pk,
+        employee=employee,
+        status=LeadAssignmentBatch.Status.ACTIVE,
+    )
+    pending_statuses = (
+        Lead.Status.NEW,
+        Lead.Status.NOT_CALLED,
+        Lead.Status.FOLLOW_UP,
+        Lead.Status.CALL_BACK_LATER,
+    )
+    if assignment.leads.filter(
+        assigned_employee=employee,
+        status__in=pending_statuses,
+    ).exists():
+        messages.error(request, "Complete all pending leads and follow-ups before closing the assignment.")
+        return redirect("crm:leads")
+    assignment.status = LeadAssignmentBatch.Status.COMPLETED
+    assignment.completed_at = timezone.now()
+    assignment.save(update_fields=["status", "completed_at", "updated_at"])
+    _notify_calling_admins(
+        CallingAdminNotification.Kind.ASSIGNMENT_COMPLETED,
+        "Lead assignment completed",
+        f"{employee.employee_id} completed “{assignment.title}”.",
+        employee,
+    )
+    AdminActivity.objects.create(
+        user=request.user.get_username(),
+        action="lead_assignment_completed_by_employee",
+        object_type=LeadAssignmentBatch._meta.label,
+        object_id=str(assignment.pk),
+        ip_address=request.META.get("REMOTE_ADDR") or None,
+    )
+    messages.success(request, "Assignment marked complete.")
+    return redirect("crm:leads")
 
 
 @_executive_page
@@ -781,6 +948,7 @@ def submit_interest_request(request, pk):
                 item = form.save(commit=False)
                 item.lead = lead
                 item.executive = employee
+                item.assignment = lead.assignment
                 item.save()
                 details = (
                     f"Calling executive request. Category: {item.business_category}. "
@@ -1031,6 +1199,316 @@ def executive_management(request):
             "leads_to_assign": lead_page,
             "lead_page": lead_page,
             "lead_search": lead_search,
+        },
+    )
+
+
+def _assignment_queryset():
+    return LeadAssignmentBatch.objects.select_related(
+        "employee", "assigned_by"
+    ).prefetch_related("documents")
+
+
+@_administrator_required
+def lead_assignment_list(request):
+    assignments = _assignment_queryset().annotate(
+        total_leads=Count(
+            "leads",
+            filter=Q(leads__assigned_employee=F("employee")),
+            distinct=True,
+        ),
+        completed_leads=Count(
+            "leads",
+            filter=Q(leads__assigned_employee=F("employee"))
+            & Q(leads__status__in=(
+                    Lead.Status.CONTACTED,
+                    Lead.Status.INTERESTED,
+                    Lead.Status.NOT_INTERESTED,
+                    Lead.Status.NO_ANSWER,
+                    Lead.Status.BUSY,
+                    Lead.Status.NOT_REACHABLE,
+                    Lead.Status.INVALID_NUMBER,
+                    Lead.Status.WRONG_NUMBER,
+                    Lead.Status.PROPOSAL,
+                    Lead.Status.CONVERTED,
+                    Lead.Status.DO_NOT_CALL,
+                )),
+            distinct=True,
+        )
+    )
+    query = request.GET.get("search", "").strip()
+    if query:
+        assignments = assignments.filter(
+            Q(title__icontains=query)
+            | Q(employee__employee_id__icontains=query)
+            | Q(employee__name__icontains=query)
+        )
+    assignments = assignments.order_by("-created_at", "-pk")
+    return render(
+        request,
+        "admin_dashboard/lead_assignments.html",
+        {
+            "section_title": "Lead Assignments",
+            "assignments": Paginator(assignments, 50).get_page(request.GET.get("page")),
+            "search": query,
+        },
+    )
+
+
+@_administrator_required
+def lead_assignment_create(request, employee_id=None):
+    employee = None
+    if employee_id is not None:
+        employee = get_object_or_404(
+            Employee,
+            pk=employee_id,
+            role=Employee.Role.CALLING_EXECUTIVE,
+        )
+    if not settings.CALLING_ASSIGNMENT_STORAGE_CONFIGURED:
+        messages.error(
+            request,
+            "Private persistent document storage is not configured. Configure an approved S3-compatible bucket or persistent disk before uploading.",
+        )
+        return redirect("dashboard:calling-executives")
+    form = LeadAssignmentBatchForm(
+        request.POST or None,
+        request.FILES or None,
+        employee=employee,
+    )
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            assignment = form.save(commit=False)
+            assignment.assigned_by = request.user
+            assignment.save()
+            for upload in form.cleaned_data["files"]:
+                document = LeadAssignmentDocument(
+                    assignment=assignment,
+                    original_filename=upload.name.replace("\\", "/").rsplit("/", 1)[-1][:255],
+                    uploaded_by=request.user,
+                )
+                document.file.save(document.original_filename, upload, save=True)
+            ExecutiveNotification.objects.create(
+                employee=assignment.employee,
+                title="New lead assignment",
+                message=(
+                    f"You have received a new lead assignment: {assignment.title}. "
+                    "Open My Leads to review the documents and start working."
+                ),
+            )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="lead_assignment_created",
+                object_type=LeadAssignmentBatch._meta.label,
+                object_id=str(assignment.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+        messages.success(
+            request,
+            f"Assignment “{assignment.title}” uploaded for {assignment.employee.employee_id}. Review spreadsheets and confirm lead imports.",
+        )
+        return redirect("dashboard:calling-assignment-detail", pk=assignment.pk)
+    return render(
+        request,
+        "admin_dashboard/lead_assignment_form.html",
+        {
+            "section_title": "Assign Leads",
+            "form": form,
+            "employee": employee,
+        },
+    )
+
+
+@_administrator_required
+def lead_assignment_detail(request, pk):
+    assignment = get_object_or_404(_assignment_queryset(), pk=pk)
+    form = LeadAssignmentEditForm(instance=assignment)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "update":
+            form = LeadAssignmentEditForm(request.POST, instance=assignment)
+            if form.is_valid():
+                form.save()
+                ExecutiveNotification.objects.create(
+                    employee=assignment.employee,
+                    title="Lead assignment updated",
+                    message=f"Instructions or details for “{assignment.title}” have been updated.",
+                )
+                messages.success(request, "Assignment details updated.")
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action == "reassign_pending":
+            employee = get_object_or_404(
+                Employee,
+                pk=request.POST.get("employee"),
+                role=Employee.Role.CALLING_EXECUTIVE,
+                status=Employee.Status.ACTIVE,
+                user__is_active=True,
+            )
+            with transaction.atomic():
+                pending = list(assignment.leads.select_for_update().filter(
+                    status__in=(Lead.Status.NEW, Lead.Status.NOT_CALLED),
+                    calls__isnull=True,
+                ).distinct())
+                now = timezone.now()
+                Lead.objects.filter(pk__in=[lead.pk for lead in pending]).update(
+                    assigned_employee=employee,
+                    assigned_at=now,
+                )
+                LeadAssignment.objects.bulk_create(
+                    [
+                        LeadAssignment(
+                            lead=lead,
+                            employee=employee,
+                            assigned_by=request.user,
+                            assigned_at=now,
+                        )
+                        for lead in pending
+                    ]
+                )
+                assignment.employee = employee
+                assignment.save(update_fields=["employee", "updated_at"])
+                ExecutiveNotification.objects.create(
+                    employee=employee,
+                    title="Lead assignment reassigned",
+                    message=f"Pending leads in “{assignment.title}” have been assigned to you.",
+                )
+            messages.success(request, "Pending leads reassigned.")
+            return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action == "upload_document":
+            upload = request.FILES.get("file")
+            try:
+                if not settings.CALLING_ASSIGNMENT_STORAGE_CONFIGURED:
+                    raise ValidationError("Persistent private storage is not configured.")
+                if not upload:
+                    raise ValidationError("Choose a PDF, Excel, or CSV document.")
+                if assignment.status != LeadAssignmentBatch.Status.ACTIVE:
+                    raise ValidationError("Documents can only be added to active assignments.")
+                from .models import validate_assignment_document
+
+                validate_assignment_document(upload)
+                document = LeadAssignmentDocument(
+                    assignment=assignment,
+                    original_filename=upload.name.replace("\\", "/").rsplit("/", 1)[-1][:255],
+                    uploaded_by=request.user,
+                )
+                document.file.save(document.original_filename, upload, save=True)
+            except ValidationError as error:
+                messages.error(request, "; ".join(error.messages))
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+            ExecutiveNotification.objects.create(
+                employee=assignment.employee,
+                title="Assignment document added",
+                message=f"A new document was added to “{assignment.title}”.",
+            )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="lead_assignment_document_added",
+                object_type=LeadAssignmentDocument._meta.label,
+                object_id=str(document.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            messages.success(request, "Document added to the assignment.")
+            return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action in ("revoke", "archive", "complete"):
+            if action == "complete" and assignment.leads.filter(
+                assigned_employee=assignment.employee,
+                status__in=(Lead.Status.NEW, Lead.Status.NOT_CALLED, Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+            ).exists():
+                messages.error(request, "Complete or close all pending leads before completing this assignment.")
+                return redirect("dashboard:calling-assignment-detail", pk=pk)
+            assignment.status = {
+                "revoke": LeadAssignmentBatch.Status.REVOKED,
+                "archive": LeadAssignmentBatch.Status.ARCHIVED,
+                "complete": LeadAssignmentBatch.Status.COMPLETED,
+            }[action]
+            assignment.completed_at = timezone.now() if action == "complete" else None
+            assignment.save(update_fields=["status", "completed_at", "updated_at"])
+            ExecutiveNotification.objects.create(
+                employee=assignment.employee,
+                title="Lead assignment status updated",
+                message=f"Assignment “{assignment.title}” is now {assignment.get_status_display()}.",
+            )
+            if action == "revoke":
+                assignment.leads.filter(
+                    assigned_employee=assignment.employee
+                ).update(assigned_employee=None)
+            if action == "archive":
+                assignment.leads.filter(
+                    assigned_employee=assignment.employee
+                ).update(assigned_employee=None)
+            if action == "complete":
+                _notify_calling_admins(
+                    CallingAdminNotification.Kind.ASSIGNMENT_COMPLETED,
+                    "Lead assignment completed",
+                    f"{assignment.employee.employee_id} completed “{assignment.title}”.",
+                    assignment.employee,
+                )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action=f"lead_assignment_{action}",
+                object_type=LeadAssignmentBatch._meta.label,
+                object_id=str(assignment.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            messages.success(
+                request,
+                {
+                    "revoke": "Assignment revoked.",
+                    "archive": "Assignment archived.",
+                    "complete": "Assignment marked complete.",
+                }[action],
+            )
+            return redirect("dashboard:calling-assignment-detail", pk=pk)
+        elif action == "delete_document":
+            document = get_object_or_404(
+                assignment.documents,
+                pk=request.POST.get("document"),
+            )
+            if request.POST.get("confirm_document") != str(document.pk):
+                messages.error(request, "Document deletion was not confirmed.")
+            elif assignment.leads.exists():
+                messages.error(
+                    request,
+                    "Keep source files while imported lead history is associated with this assignment.",
+                )
+            else:
+                document.file.delete(save=False)
+                document.delete()
+                AdminActivity.objects.create(
+                    user=request.user.get_username(),
+                    action="lead_assignment_document_deleted",
+                    object_type=LeadAssignmentDocument._meta.label,
+                    object_id=str(document.pk),
+                    ip_address=request.META.get("REMOTE_ADDR") or None,
+                )
+                messages.success(request, "Assignment document deleted.")
+            return redirect("dashboard:calling-assignment-detail", pk=pk)
+    leads = assignment.leads.select_related("assigned_employee").prefetch_related("calls")
+    return render(
+        request,
+        "admin_dashboard/lead_assignment_detail.html",
+        {
+            "section_title": assignment.title,
+            "assignment": assignment,
+            "form": form,
+            "leads": Paginator(leads, 50).get_page(request.GET.get("page")),
+            "employees": Employee.objects.filter(
+                role=Employee.Role.CALLING_EXECUTIVE,
+                status=Employee.Status.ACTIVE,
+                user__is_active=True,
+            ).order_by("employee_id"),
+            "total_leads": assignment.imported_lead_count,
+            "pending_leads": assignment.leads.filter(
+                assigned_employee=assignment.employee,
+                status__in=(Lead.Status.NEW, Lead.Status.NOT_CALLED, Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+            ).count(),
+            "completed_leads": assignment.completed_lead_count,
+            "interested_count": assignment.interested_count,
+            "follow_up_count": assignment.leads.filter(
+                assigned_employee=assignment.employee,
+                status__in=(Lead.Status.FOLLOW_UP, Lead.Status.CALL_BACK_LATER)
+            ).count(),
+            "recorded_call_count": assignment.recorded_call_count,
+            "progress_percent": assignment.progress_percent,
         },
     )
 
@@ -1526,9 +2004,9 @@ def executive_photo(request, pk):
     return response
 
 
-def _read_lead_file(upload):
-    if upload.size > MAX_IMPORT_BYTES:
-        raise ValidationError("Upload must be no larger than 5 MB.")
+def _read_lead_file(upload, worksheet_name=None, max_bytes=MAX_IMPORT_BYTES):
+    if upload.size > max_bytes:
+        raise ValidationError(f"Upload must be no larger than {max_bytes // (1024 * 1024)} MB.")
     suffix = upload.name.rsplit(".", 1)[-1].casefold()
     if suffix == "csv":
         try:
@@ -1547,7 +2025,9 @@ def _read_lead_file(upload):
             upload.seek(0)
             workbook = load_workbook(upload, read_only=True, data_only=True)
             try:
-                sheet = workbook.active
+                if worksheet_name and worksheet_name not in workbook.sheetnames:
+                    raise ValidationError("Select a worksheet from this workbook.")
+                sheet = workbook[worksheet_name] if worksheet_name else workbook.active
                 if sheet.max_column and sheet.max_column > MAX_IMPORT_COLUMNS:
                     raise ValidationError("The Excel file cannot have more than 30 columns.")
                 rows = list(
@@ -1587,6 +2067,331 @@ def _read_lead_file(upload):
     if len(values) > MAX_IMPORT_ROWS:
         raise ValidationError(f"Import no more than {MAX_IMPORT_ROWS} data rows at a time.")
     return headers, values
+
+
+def _assignment_document_sheets(document):
+    if document.extension == "csv":
+        return ["CSV file"]
+    if document.extension != "xlsx":
+        return []
+    try:
+        with document.file.open("rb") as upload:
+            with ZipFile(upload) as archive:
+                entries = archive.infolist()
+                if len(entries) > 1000 or sum(entry.file_size for entry in entries) > 25 * 1024 * 1024:
+                    raise ValidationError("The Excel workbook expands beyond the allowed size.")
+            upload.seek(0)
+            workbook = load_workbook(upload, read_only=True, data_only=True)
+            try:
+                return workbook.sheetnames[:50]
+            finally:
+                workbook.close()
+    except ValidationError:
+        raise
+    except (
+        InvalidFileException,
+        DefusedXmlException,
+        OSError,
+        KeyError,
+        ValueError,
+        ParseError,
+        EOFError,
+    ) as error:
+        raise ValidationError("The Excel workbook could not be read.") from error
+
+
+def _assignment_document_preview(document, worksheet_name=None):
+    if document.extension in ("csv", "xlsx"):
+        with document.file.open("rb") as upload:
+            return _read_lead_file(
+                upload,
+                worksheet_name=worksheet_name,
+                max_bytes=settings.CALLING_ASSIGNMENT_MAX_FILE_BYTES,
+            )
+    if document.extension == "pdf":
+        from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
+
+        try:
+            with document.file.open("rb") as upload:
+                reader = PdfReader(upload, strict=True)
+                if len(reader.pages) > 100:
+                    raise ValidationError("PDF preview is limited to 100 pages.")
+                extracted = "\n\n".join(
+                    (page.extract_text() or "")
+                    for page in reader.pages
+                )[:100_000]
+        except (PdfReadError, OSError, ValueError) as error:
+            raise ValidationError("The PDF could not be read or previewed.") from error
+        return extracted
+    raise ValidationError("Unsupported assignment document.")
+
+
+def _assignment_document_access(request, document):
+    if request.user.is_staff or request.user.is_superuser:
+        return request.user.is_superuser or (
+            request.user.has_perm("business.add_employee")
+            and request.user.has_perm("business.change_employee")
+        )
+    employee = getattr(request, "crm_employee", None)
+    return bool(
+        employee
+        and document.assignment.employee_id == employee.pk
+        and document.assignment.status
+        not in (LeadAssignmentBatch.Status.REVOKED, LeadAssignmentBatch.Status.ARCHIVED)
+    )
+
+
+def _render_assignment_document(request, document, admin=False):
+    if not _assignment_document_access(request, document):
+        return render(request, "403.html", status=403)
+    worksheet_name = request.GET.get("sheet", "")
+    error = ""
+    sheets = []
+    headers = []
+    preview = []
+    extracted_text = ""
+    try:
+        sheets = _assignment_document_sheets(document)
+        if document.extension == "pdf":
+            extracted_text = _assignment_document_preview(document)
+            if not extracted_text.strip():
+                extracted_text = "No selectable text was found. This may be a scanned PDF; OCR is not configured. Review the document and manually add verified contacts."
+        elif sheets:
+            if document.extension == "csv":
+                worksheet_name = "CSV file"
+            elif worksheet_name not in sheets:
+                worksheet_name = sheets[0]
+            headers, preview = _assignment_document_preview(document, worksheet_name)
+    except (ValidationError, BadZipFile, OSError, ValueError) as exception:
+        error = str(exception) or "The uploaded document could not be previewed."
+    return render(
+        request,
+        "crm/assignment_document.html" if not admin else "admin_dashboard/assignment_document.html",
+        {
+            "assignment": document.assignment,
+            "document": document,
+            "sheets": sheets,
+            "worksheet_name": worksheet_name,
+            "headers": headers,
+            "preview": preview[:8],
+            "extracted_text": extracted_text,
+            "error": error,
+            "admin": admin,
+        },
+    )
+
+
+@_administrator_required
+def assignment_document_preview_admin(request, pk):
+    document = get_object_or_404(
+        LeadAssignmentDocument.objects.select_related("assignment__employee"),
+        pk=pk,
+    )
+    return _render_assignment_document(request, document, admin=True)
+
+
+@_administrator_required
+def assignment_document_download_admin(request, pk):
+    document = get_object_or_404(
+        LeadAssignmentDocument.objects.select_related("assignment__employee"),
+        pk=pk,
+    )
+    if not _assignment_document_access(request, document):
+        return render(request, "403.html", status=403)
+    inline_pdf = request.GET.get("preview") == "1" and document.extension == "pdf"
+    response = FileResponse(
+        document.file.open("rb"),
+        as_attachment=not inline_pdf,
+        filename=document.original_filename,
+        content_type="application/pdf" if inline_pdf else None,
+    )
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@_administrator_required
+def assignment_document_import(request, pk):
+    document = get_object_or_404(
+        LeadAssignmentDocument.objects.select_related("assignment__employee"),
+        pk=pk,
+    )
+    assignment = document.assignment
+    if document.extension not in ("csv", "xlsx"):
+        messages.error(request, "Only CSV and Excel documents support lead import.")
+        return redirect("dashboard:calling-assignment-detail", pk=assignment.pk)
+    selected_sheet = request.POST.get("worksheet", "") if request.method == "POST" else request.GET.get("sheet", "")
+    error = ""
+    headers = []
+    preview = []
+    sheets = []
+    summary = None
+    invalid_rows = []
+    try:
+        sheets = _assignment_document_sheets(document)
+        if document.extension == "csv":
+            selected_sheet = "CSV file"
+        elif selected_sheet not in sheets:
+            selected_sheet = sheets[0] if sheets else ""
+        headers, values = _assignment_document_preview(document, selected_sheet)
+        preview = values[:8]
+        if request.method == "POST" and request.POST.get("action") == "import":
+            if assignment.status != LeadAssignmentBatch.Status.ACTIVE:
+                raise ValidationError("Only active assignments can receive imported leads.")
+            if request.POST.get("confirm_outreach_authorized") != "on":
+                raise ValidationError("Confirm that these contacts are authorized for outreach.")
+            mappings = {
+                field: request.POST.get(f"map_{field}", "")
+                for field in IMPORT_FIELD_LABELS
+            }
+            if not mappings["client_name"] or not mappings["phone"]:
+                raise ValidationError("Map Client name and Phone number before importing.")
+            if any(value and value not in headers for value in mappings.values()):
+                raise ValidationError("A selected column is not part of this document.")
+            positions = {header: index for index, header in enumerate(headers)}
+            existing_phones = {
+                "".join(character for character in lead.phone if character.isdigit())
+                for lead in Lead.objects.only("phone").iterator()
+            }
+            existing_emails = {
+                email.casefold()
+                for email in Lead.objects.exclude(email="").values_list("email", flat=True)
+            }
+            existing_source_ids = {
+                value.casefold()
+                for value in Lead.objects.exclude(source_lead_id="")
+                .values_list("source_lead_id", flat=True)
+            }
+            imported_phones, imported_emails, imported_source_ids = set(), set(), set()
+            created = duplicates = invalid = 0
+            with transaction.atomic():
+                for row_number, row in enumerate(values, start=2):
+                    record = {
+                        field: row[positions[column]].strip()
+                        if column and positions[column] < len(row)
+                        else ""
+                        for field, column in mappings.items()
+                    }
+                    digits = "".join(ch for ch in record["phone"] if ch.isdigit())
+                    email = record["email"].strip().casefold()
+                    source_id = record["source_lead_id"].strip().casefold()
+                    if (
+                        digits in existing_phones
+                        or digits in imported_phones
+                        or (email and (email in existing_emails or email in imported_emails))
+                        or (
+                            source_id
+                            and (source_id in existing_source_ids or source_id in imported_source_ids)
+                        )
+                    ):
+                        duplicates += 1
+                        continue
+                    lead = Lead(
+                        source_lead_id=record["source_lead_id"][:40],
+                        client_name=record["client_name"][:160],
+                        business_name=record["business_name"][:160],
+                        contact_person=record["contact_person"][:160],
+                        phone=record["phone"][:32],
+                        email=email[:254],
+                        location=record["location"][:180],
+                        category=record["category"][:120],
+                        address=record["address"][:5000],
+                        website_url=record["website_url"][:500],
+                        notes=record["notes"][:5000],
+                        outreach_authorized=True,
+                        assigned_employee=assignment.employee,
+                        assigned_at=timezone.now(),
+                        assignment=assignment,
+                        created_by=request.user,
+                    )
+                    try:
+                        if not record["client_name"] or not 7 <= len(digits) <= 20:
+                            raise ValidationError("Client name and a valid phone number are required.")
+                        lead.full_clean()
+                        lead.save()
+                    except ValidationError as validation_error:
+                        invalid += 1
+                        invalid_rows.append(
+                            {"row_number": row_number, "reason": "; ".join(validation_error.messages)}
+                        )
+                        continue
+                    LeadAssignment.objects.create(
+                        lead=lead,
+                        employee=assignment.employee,
+                        assigned_by=request.user,
+                    )
+                    imported_phones.add(digits)
+                    if email:
+                        imported_emails.add(email)
+                    if source_id:
+                        imported_source_ids.add(source_id)
+                    created += 1
+                LeadImport.objects.create(
+                    uploaded_by=request.user,
+                    filename=document.original_filename,
+                    created_count=created,
+                    duplicate_count=duplicates,
+                    invalid_count=invalid,
+                )
+            AdminActivity.objects.create(
+                user=request.user.get_username(),
+                action="assignment_leads_imported",
+                object_type=LeadAssignmentBatch._meta.label,
+                object_id=str(assignment.pk),
+                ip_address=request.META.get("REMOTE_ADDR") or None,
+            )
+            summary = {"created": created, "duplicates": duplicates, "invalid": invalid}
+    except (ValidationError, BadZipFile, OSError, ValueError, KeyError) as exception:
+        error = str(exception) or "The assignment document could not be imported."
+    return render(
+        request,
+        "admin_dashboard/assignment_import.html",
+        {
+            "section_title": f"Import leads · {document.original_filename}",
+            "assignment": assignment,
+            "document": document,
+            "sheets": sheets,
+            "worksheet_name": selected_sheet,
+            "headers": headers,
+            "preview": preview,
+            "field_labels": IMPORT_FIELD_LABELS.items(),
+            "error": error,
+            "summary": summary,
+            "invalid_rows": invalid_rows,
+        },
+    )
+
+
+@_executive_page
+def staff_assignment_document_preview(request, pk, document_pk):
+    document = get_object_or_404(
+        LeadAssignmentDocument.objects.select_related("assignment__employee"),
+        pk=document_pk,
+        assignment_id=pk,
+    )
+    return _render_assignment_document(request, document)
+
+
+@_executive_page
+def staff_assignment_document_download(request, pk, document_pk):
+    document = get_object_or_404(
+        LeadAssignmentDocument.objects.select_related("assignment__employee"),
+        pk=document_pk,
+        assignment_id=pk,
+    )
+    if not _assignment_document_access(request, document):
+        return render(request, "403.html", status=403)
+    inline_pdf = request.GET.get("preview") == "1" and document.extension == "pdf"
+    response = FileResponse(
+        document.file.open("rb"),
+        as_attachment=not inline_pdf,
+        filename=document.original_filename,
+        content_type="application/pdf" if inline_pdf else None,
+    )
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @_administrator_required
@@ -1844,7 +2649,7 @@ def assign_leads(request):
 @_administrator_required
 def interested_requests(request):
     items = InterestedClientRequest.objects.select_related(
-        "lead", "executive", "enquiry", "client", "project"
+        "lead", "executive", "assignment", "enquiry", "client", "project"
     )
     status = request.GET.get("status", "")
     if status in InterestedClientRequest.Status.values:
@@ -1859,7 +2664,7 @@ def interested_requests(request):
 @_administrator_required
 def review_interested_request(request, pk):
     item_query = InterestedClientRequest.objects.select_related(
-        "lead", "executive", "enquiry"
+        "lead", "executive", "assignment", "enquiry"
     )
     if request.method == "POST":
         with transaction.atomic():

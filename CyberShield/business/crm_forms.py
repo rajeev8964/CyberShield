@@ -1,6 +1,7 @@
 from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model, password_validation
+from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
@@ -9,6 +10,7 @@ from .models import (
     Employee,
     InterestedClientRequest,
     Lead,
+    LeadAssignmentBatch,
     LeadCall,
 )
 
@@ -221,6 +223,122 @@ class LeadCreateForm(forms.ModelForm):
             phone = self.cleaned_data["phone"].strip()
             PHONE_VALIDATOR(phone)
             return phone
+
+
+class MultipleFileInput(forms.FileInput):
+    allow_multiple_selected = True
+
+
+class MultipleFileField(forms.FileField):
+    widget = MultipleFileInput
+
+    def clean(self, data, initial=None):
+        if not data:
+            return super().clean(data, initial)
+        if isinstance(data, (list, tuple)):
+            if not data:
+                return super().clean(None, initial)
+            return [super(MultipleFileField, self).clean(item, initial) for item in data]
+        return [super().clean(data, initial)]
+
+
+class LeadAssignmentBatchForm(forms.ModelForm):
+    employee = forms.ModelChoiceField(
+        queryset=Employee.objects.none(),
+        label="Employee",
+    )
+    files = MultipleFileField(
+        required=True,
+        widget=MultipleFileInput(attrs={"multiple": True, "accept": ".pdf,.xlsx,.csv"}),
+        help_text="PDF, Excel (.xlsx), or UTF-8 CSV files; maximum 20 MB each.",
+    )
+
+    class Meta:
+        model = LeadAssignmentBatch
+        fields = (
+            "employee",
+            "title",
+            "priority",
+            "deadline",
+            "instructions",
+            "notes",
+        )
+        widgets = {
+            "deadline": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "instructions": forms.Textarea(attrs={"rows": 3}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        employee = kwargs.pop("employee", None)
+        super().__init__(*args, **kwargs)
+        maximum_mb = (
+            settings.CALLING_ASSIGNMENT_MAX_FILE_BYTES + 1024 * 1024 - 1
+        ) // (1024 * 1024)
+        self.fields["files"].help_text = (
+            f"PDF, Excel (.xlsx), or UTF-8 CSV files; maximum {maximum_mb} MB each."
+        )
+        self.fields["employee"].queryset = Employee.objects.filter(
+            role=Employee.Role.CALLING_EXECUTIVE,
+            status=Employee.Status.ACTIVE,
+            user__is_active=True,
+        ).order_by("employee_id")
+        if employee:
+            self.fields["employee"].initial = employee.pk
+            self.fields["employee"].disabled = True
+
+    def clean_files(self):
+        files = self.files.getlist("files")
+        if not files:
+            raise forms.ValidationError("Select at least one PDF, Excel, or CSV document.")
+        if len(files) > 10:
+            raise forms.ValidationError("Upload no more than 10 documents per assignment.")
+        if sum(upload.size for upload in files) > settings.CALLING_ASSIGNMENT_MAX_TOTAL_BYTES:
+            maximum_mb = settings.CALLING_ASSIGNMENT_MAX_TOTAL_BYTES // (1024 * 1024)
+            raise forms.ValidationError(
+                f"Combined assignment documents must be {maximum_mb} MB or smaller."
+            )
+        for upload in files:
+            try:
+                from .models import validate_assignment_document
+
+                validate_assignment_document(upload)
+            except ValidationError as error:
+                raise forms.ValidationError(f"{upload.name}: {error.messages[0]}") from error
+        return files
+
+
+class LeadAssignmentEditForm(forms.ModelForm):
+    class Meta:
+        model = LeadAssignmentBatch
+        fields = ("title", "priority", "deadline", "instructions", "notes")
+        widgets = {
+            "deadline": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "instructions": forms.Textarea(attrs={"rows": 3}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class AssignmentLeadForm(forms.ModelForm):
+    outreach_authorized = forms.BooleanField(
+        required=True,
+        label="I confirm the organization is authorized to contact this person",
+    )
+
+    class Meta:
+        model = Lead
+        fields = (
+            "client_name",
+            "business_name",
+            "contact_person",
+            "phone",
+            "email",
+            "location",
+            "category",
+            "address",
+            "website_url",
+            "notes",
+        )
 
 
 class LeadCallForm(forms.ModelForm):

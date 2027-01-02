@@ -1,0 +1,15 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">CALLING CRM</p><h2>Lead assignments</h2></div><a class="button button-primary" href="{% url 'dashboard:calling-assignment-add' %}">Create assignment</a></div>
+    <form method="get" class="lead-admin-search"><label for="assignment-search">Search assignments</label><input id="assignment-search" name="search" type="search" value="{{ search }}" placeholder="Assignment, employee name or ID"><button class="button" type="submit">Search</button></form>
+    {% for assignment in assignments %}
+    <article class="assignment-card">
+        <div class="section-heading"><div><h3>{{ assignment.title }}</h3><p>{{ assignment.employee.employee_id }} · {{ assignment.employee.name }}</p></div><span class="status-chip">{{ assignment.get_status_display }}</span></div>
+        <p>{{ assignment.documents.count }} document(s) · {{ assignment.total_leads }} leads · {{ assignment.completed_leads }} completed · Deadline {{ assignment.deadline|default:"Not set" }}</p>
+        <progress value="{{ assignment.completed_leads }}" max="{{ assignment.total_leads|default:1 }}" aria-label="Assignment progress"></progress>
+        <a class="button" href="{% url 'dashboard:calling-assignment-detail' assignment.pk %}">Manage assignment</a>
+    </article>
+    {% empty %}<div class="empty-state"><h3>No assignments yet</h3><p>Choose Assign Leads beside an employee to upload their first documents.</p></div>{% endfor %}
+</section>
+{% endblock %}

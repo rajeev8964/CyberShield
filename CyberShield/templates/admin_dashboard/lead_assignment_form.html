@@ -1,0 +1,51 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">PRIVATE STAFF DOCUMENTS</p><h2>Assign leads{% if employee %} · {{ employee.employee_id }}{% endif %}</h2></div><a href="{% url 'dashboard:calling-executives' %}">Back to employees</a></div>
+    <p>Documents are stored privately. Excel and CSV files require column mapping and administrator confirmation before any contacts become callable leads.</p>
+    {% if not form.fields.files %}
+    <p class="message warning">Document upload is unavailable because persistent private storage is not configured.</p>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" id="assignment-upload-form">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <div class="upload-status" role="status" aria-live="polite"></div>
+        <progress class="upload-progress" hidden aria-label="Uploading documents"></progress>
+        <button class="button button-primary" type="submit">Upload and Assign</button>
+    </form>
+</section>
+<script>
+(() => {
+    const form = document.querySelector("#assignment-upload-form");
+    const input = form?.querySelector('input[type="file"]');
+    const status = form?.querySelector(".upload-status");
+    const progress = form?.querySelector(".upload-progress");
+    if (input?.parentElement) {
+        input.parentElement.classList.add("drop-zone");
+        const prompt = document.createElement("span");
+        prompt.textContent = "Drop PDF, Excel or CSV documents here, or choose files";
+        input.parentElement.insertBefore(prompt, input);
+        input.addEventListener("dragover", event => {
+            event.preventDefault();
+            input.parentElement.classList.add("drag-over");
+        });
+        input.addEventListener("dragleave", () => input.parentElement.classList.remove("drag-over"));
+        input.addEventListener("drop", event => {
+            event.preventDefault();
+            input.parentElement.classList.remove("drag-over");
+            if (event.dataTransfer?.files?.length) {
+                input.files = event.dataTransfer.files;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+        });
+    }
+    form?.addEventListener("submit", () => {
+        if (status) status.textContent = "Uploading documents securely…";
+        if (progress) progress.hidden = false;
+    });
+    input?.addEventListener("change", () => {
+        if (status) status.textContent = input.files.length + " document(s) selected.";
+    });
+})();
+</script>
+{% endblock %}

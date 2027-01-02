@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 from PIL import Image
+from pypdf import PdfWriter
 
 from .models import (
     CallingAdminNotification,
@@ -25,6 +26,8 @@ from .models import (
     Invoice,
     Lead,
     LeadAssignment,
+    LeadAssignmentBatch,
+    LeadAssignmentDocument,
     LeadCall,
     Payment,
     PasswordSecurityEvent,
@@ -38,6 +41,18 @@ class CallingExecutiveCRMTests(TestCase):
         output = io.BytesIO()
         Image.new("RGB", (2, 2), color=(0, 120, 220)).save(output, format="PNG")
         return SimpleUploadedFile(name, output.getvalue(), content_type="image/png")
+
+    def tearDown(self):
+        for document in LeadAssignmentDocument.objects.all():
+            document.file.delete(save=False)
+        super().tearDown()
+
+    def assignment_pdf(self):
+        output = io.BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.write(output)
+        return SimpleUploadedFile("client-list.pdf", output.getvalue(), content_type="application/pdf")
 
     def setUp(self):
         User = get_user_model()
@@ -253,6 +268,224 @@ class CallingExecutiveCRMTests(TestCase):
             with self.subTest(route=route):
                 self.assertEqual(self.client.get(reverse(route)).status_code, 200)
         self.assertEqual(self.client.get(reverse("crm:settings")).status_code, 302)
+
+    def test_assignment_upload_import_preview_and_employee_document_isolation(self):
+        self.client.force_login(self.admin)
+        csv_file = SimpleUploadedFile(
+            "contacts.csv",
+            b"Client,Business,Phone,Email,City\nPriya Rao,Northwind,9876543201,priya@example.test,Gwalior\n",
+            content_type="text/csv",
+        )
+        workbook_buffer = io.BytesIO()
+        workbook = Workbook()
+        first = workbook.active
+        first.title = "Old"
+        first.append(["Name", "Phone"])
+        first.append(["Wrong worksheet", "9876543202"])
+        second = workbook.create_sheet("Reviewed")
+        second.append(["Client", "Phone", "Business"])
+        second.append(["Aman Kumar", "+91 9876543203", "Aman Foods"])
+        workbook.save(workbook_buffer)
+        xlsx_file = SimpleUploadedFile(
+            "contacts.xlsx",
+            workbook_buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        assignment_url = reverse(
+            "dashboard:calling-assignment-add-for-employee",
+            args=(self.employee.pk,),
+        )
+        response = self.client.post(
+            assignment_url,
+            {
+                "employee": self.employee.pk,
+                "title": "Gwalior outreach",
+                "priority": LeadAssignmentBatch.Priority.HIGH,
+                "deadline": "",
+                "instructions": "Call during business hours.",
+                "notes": "North region",
+                "files": [csv_file, xlsx_file, self.assignment_pdf()],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        assignment = LeadAssignmentBatch.objects.get(title="Gwalior outreach")
+        self.assertEqual(assignment.documents.count(), 3)
+        assignments_page = self.client.get(reverse("dashboard:calling-assignments"))
+        self.assertContains(assignments_page, "Gwalior outreach")
+        assignment_page = self.client.get(
+            reverse("dashboard:calling-assignment-detail", args=(assignment.pk,))
+        )
+        self.assertContains(assignment_page, "Assigned documents")
+        self.assertTrue(
+            ExecutiveNotification.objects.filter(
+                employee=self.employee,
+                title="New lead assignment",
+            ).exists()
+        )
+
+        csv_document = assignment.documents.get(original_filename="contacts.csv")
+        imported = self.client.post(
+            reverse("dashboard:calling-assignment-document-import", args=(csv_document.pk,)),
+            {
+                "action": "import",
+                "worksheet": "CSV file",
+                "map_client_name": "Client",
+                "map_business_name": "Business",
+                "map_phone": "Phone",
+                "map_email": "Email",
+                "map_location": "City",
+                "confirm_outreach_authorized": "on",
+            },
+        )
+        self.assertEqual(imported.status_code, 200)
+        self.assertEqual(imported.context["summary"]["created"], 1)
+        lead = Lead.objects.get(client_name="Priya Rao")
+        self.assertEqual(lead.assignment, assignment)
+        self.assertEqual(lead.assigned_employee, self.employee)
+        duplicate_import = self.client.post(
+            reverse("dashboard:calling-assignment-document-import", args=(csv_document.pk,)),
+            {
+                "action": "import",
+                "worksheet": "CSV file",
+                "map_client_name": "Client",
+                "map_business_name": "Business",
+                "map_phone": "Phone",
+                "map_email": "Email",
+                "map_location": "City",
+                "confirm_outreach_authorized": "on",
+            },
+        )
+        self.assertEqual(duplicate_import.context["summary"]["created"], 0)
+        self.assertEqual(duplicate_import.context["summary"]["duplicates"], 1)
+
+        xlsx_document = assignment.documents.get(original_filename="contacts.xlsx")
+        worksheet_preview = self.client.get(
+            reverse("dashboard:calling-assignment-document-preview", args=(xlsx_document.pk,)),
+            {"sheet": "Reviewed"},
+        )
+        self.assertContains(worksheet_preview, "Aman Kumar")
+        import_xlsx = self.client.post(
+            reverse("dashboard:calling-assignment-document-import", args=(xlsx_document.pk,)),
+            {
+                "action": "import",
+                "worksheet": "Reviewed",
+                "map_client_name": "Client",
+                "map_phone": "Phone",
+                "map_business_name": "Business",
+                "confirm_outreach_authorized": "on",
+            },
+        )
+        self.assertEqual(import_xlsx.context["summary"]["created"], 1)
+        self.assertFalse(Lead.objects.filter(client_name="Wrong worksheet").exists())
+
+        pdf_document = assignment.documents.get(original_filename="client-list.pdf")
+        pdf_preview = self.client.get(
+            reverse("dashboard:calling-assignment-document-preview", args=(pdf_document.pk,))
+        )
+        self.assertEqual(pdf_preview.status_code, 200)
+        self.assertContains(pdf_preview, "No selectable text was found")
+        inline_pdf = self.client.get(
+            reverse("dashboard:calling-assignment-document-download", args=(pdf_document.pk,)),
+            {"preview": "1"},
+        )
+        self.assertEqual(inline_pdf["Content-Type"], "application/pdf")
+        self.assertIn("inline", inline_pdf["Content-Disposition"])
+        b"".join(inline_pdf.streaming_content)
+        inline_pdf.close()
+
+        self.client.force_login(self.executive_user)
+        staff_leads = self.client.get(reverse("crm:leads"))
+        self.assertContains(staff_leads, "Gwalior outreach")
+        self.assertContains(staff_leads, "client-list.pdf")
+        assignment_leads = self.client.get(
+            reverse("crm:leads"),
+            {"assignment": assignment.pk},
+        )
+        self.assertEqual(assignment_leads.context["leads"].paginator.count, 2)
+        staff_preview = self.client.get(
+            reverse(
+                "crm:assignment-document-preview",
+                args=(assignment.pk, csv_document.pk),
+            )
+        )
+        self.assertContains(staff_preview, "Priya Rao")
+        download = self.client.get(
+            reverse(
+                "crm:assignment-document-download",
+                args=(assignment.pk, csv_document.pk),
+            )
+        )
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.assertIn(b"Priya Rao", b"".join(download.streaming_content))
+        download.close()
+
+        other_user, other_employee, _ = self.create_second_executive_and_lead()
+        self.client.force_login(other_user)
+        other_assignment_filter = self.client.get(
+            reverse("crm:leads"),
+            {"assignment": assignment.pk},
+        )
+        self.assertEqual(other_assignment_filter.status_code, 404)
+        denied = self.client.get(
+            reverse(
+                "crm:assignment-document-download",
+                args=(assignment.pk, csv_document.pk),
+            )
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        self.client.force_login(self.executive_user)
+        for assigned_lead in assignment.leads.filter(assigned_employee=self.employee):
+            call_response = self.client.post(
+                reverse("crm:lead-call", args=(assigned_lead.pk,)),
+                {
+                    "outcome": Lead.Status.CONTACTED,
+                    "client_response": "",
+                    "notes": "Contacted after assignment",
+                    "duration_seconds": "",
+                    "follow_up_reason": "",
+                    "next_follow_up": "",
+                },
+            )
+            self.assertEqual(call_response.status_code, 302)
+        complete_response = self.client.post(
+            reverse("crm:assignment-complete", args=(assignment.pk,))
+        )
+        self.assertEqual(complete_response.status_code, 302)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, LeadAssignmentBatch.Status.COMPLETED)
+        self.assertTrue(
+            CallingAdminNotification.objects.filter(
+                kind=CallingAdminNotification.Kind.ASSIGNMENT_COMPLETED,
+                employee=self.employee,
+            ).exists()
+        )
+
+    def test_assignment_upload_rejects_invalid_document_content(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse(
+                "dashboard:calling-assignment-add-for-employee",
+                args=(self.employee.pk,),
+            ),
+            {
+                "employee": self.employee.pk,
+                "title": "Invalid upload",
+                "priority": LeadAssignmentBatch.Priority.NORMAL,
+                "deadline": "",
+                "instructions": "",
+                "notes": "",
+                "files": SimpleUploadedFile(
+                    "not-a-pdf.pdf",
+                    b"This is not a PDF",
+                    content_type="application/pdf",
+                ),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upload a valid PDF")
+        self.assertFalse(LeadAssignmentBatch.objects.filter(title="Invalid upload").exists())
 
     def test_password_recovery_is_generic_and_token_link_sets_a_new_password(self):
         unknown = self.client.post(

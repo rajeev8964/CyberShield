@@ -1,0 +1,37 @@
+{% extends "admin_dashboard/base.html" %}
+{% block content %}
+<section class="content-panel">
+    <div class="section-heading"><div><p class="eyebrow">{{ assignment.employee.employee_id }} · {{ assignment.employee.name }}</p><h2>{{ assignment.title }}</h2></div><a href="{% url 'dashboard:calling-assignments' %}">All assignments</a></div>
+    <p class="status-chip">{{ assignment.get_status_display }} · {{ assignment.get_priority_display }} · Due {{ assignment.deadline|default:"No deadline" }}</p>
+    <div class="assignment-metrics">
+        <strong>{{ total_leads }}<small>Assigned leads</small></strong><strong>{{ pending_leads }}<small>Pending</small></strong><strong>{{ completed_leads }}<small>Completed</small></strong><strong>{{ recorded_call_count }}<small>Calls recorded</small></strong><strong>{{ interested_count }}<small>Interested</small></strong><strong>{{ follow_up_count }}<small>Follow-ups</small></strong>
+    </div>
+    <progress value="{{ progress_percent }}" max="100" aria-label="Assignment completion percentage"></progress><span>{{ progress_percent }}% complete</span>
+    <h3>Instructions and deadline</h3>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="update">{{ form.as_p }}<button class="button button-primary" type="submit">Save assignment details</button></form>
+    <h3>Assigned documents</h3>
+    <form method="post" enctype="multipart/form-data" class="upload-extra-document">{% csrf_token %}<input type="hidden" name="action" value="upload_document"><label for="extra-assignment-file">Add another PDF, Excel, or CSV</label><input id="extra-assignment-file" type="file" name="file" accept=".pdf,.xlsx,.csv" required><button class="button button-primary" type="submit">Upload additional document</button></form>
+    {% for document in assignment.documents.all %}
+    <article class="document-row"><strong>{{ document.original_filename }}</strong><small>{{ document.extension|upper }} · Uploaded {{ document.created_at }}</small>
+        <a class="button" href="{% url 'dashboard:calling-assignment-document-preview' document.pk %}">Preview details</a>
+        {% if document.extension == "pdf" %}<a class="button" target="_blank" rel="noopener" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}?preview=1">Open PDF preview</a>{% endif %}
+        <a class="button" href="{% url 'dashboard:calling-assignment-document-download' document.pk %}">Download</a>
+        {% if document.extension == "xlsx" or document.extension == "csv" %}<a class="button button-primary" href="{% url 'dashboard:calling-assignment-document-import' document.pk %}">Preview / map / import leads</a>{% endif %}
+        <form method="post" onsubmit="return confirm('Delete this source file? This cannot be undone.');">{% csrf_token %}<input type="hidden" name="action" value="delete_document"><input type="hidden" name="document" value="{{ document.pk }}"><input type="hidden" name="confirm_document" value="{{ document.pk }}"><button class="button" type="submit">Delete document</button></form>
+    </article>
+    {% empty %}<p>No documents attached.</p>{% endfor %}
+    <h3>Reassign pending leads</h3>
+    <form method="post" onsubmit="return confirm('Reassign only leads without call history to the selected employee?');">{% csrf_token %}<input type="hidden" name="action" value="reassign_pending"><label for="reassign-employee">Employee</label><select id="reassign-employee" name="employee" required>{% for person in employees %}<option value="{{ person.pk }}">{{ person.employee_id }} · {{ person.name }}</option>{% endfor %}</select><button class="button" type="submit">Reassign pending leads</button></form>
+    <div class="inline-actions">
+        <form method="post" onsubmit="return confirm('Revoke this assignment and remove access to pending leads/documents?');">{% csrf_token %}<input type="hidden" name="action" value="revoke"><button class="button" type="submit">Revoke assignment</button></form>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="archive"><button class="button" type="submit">Archive assignment</button></form>
+        <form method="post" onsubmit="return confirm('Mark this assignment complete?');">{% csrf_token %}<input type="hidden" name="action" value="complete"><button class="button" type="submit">Mark complete</button></form>
+    </div>
+</section>
+<section class="content-panel">
+    <h3>Imported lead activity</h3>
+    <div class="table-wrap"><table><thead><tr><th>Lead</th><th>Assigned to</th><th>Status</th><th>Calls recorded</th><th>Last outcome / notes</th></tr></thead><tbody>
+    {% for lead in leads %}<tr><td>{{ lead.client_name }}<small>{{ lead.lead_id }} · {{ lead.phone }}</small></td><td>{{ lead.assigned_employee.employee_id|default:"Unassigned" }}</td><td>{{ lead.get_status_display }}</td><td>{{ lead.calls.count }}</td><td>{% with latest=lead.calls.all|first %}{% if latest %}{{ latest.get_outcome_display }} · {{ latest.called_at }}<small>{{ latest.notes|default:"" }}</small>{% else %}No call recorded{% endif %}{% endwith %}</td></tr>{% empty %}<tr><td colspan="5">No structured leads have been imported.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+{% endblock %}

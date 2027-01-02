@@ -13,6 +13,26 @@ urlpatterns = [
     path("staff/profile/", crm_views.executive_profile, name="profile"),
     path("staff/profile/photo/", crm_views.staff_profile_photo, name="profile-photo"),
     path("staff/leads/", crm_views.staff_leads, name="leads"),
+    path(
+        "staff/assignments/<int:pk>/leads/add/",
+        crm_views.staff_assignment_lead_create,
+        name="assignment-lead-add",
+    ),
+    path(
+        "staff/assignments/<int:pk>/complete/",
+        crm_views.staff_assignment_complete,
+        name="assignment-complete",
+    ),
+    path(
+        "staff/assignments/<int:pk>/documents/<int:document_pk>/",
+        crm_views.staff_assignment_document_preview,
+        name="assignment-document-preview",
+    ),
+    path(
+        "staff/assignments/<int:pk>/documents/<int:document_pk>/download/",
+        crm_views.staff_assignment_document_download,
+        name="assignment-document-download",
+    ),
     path("staff/call-history/", crm_views.staff_call_history, name="call-history"),
     path("staff/follow-ups/", crm_views.staff_follow_ups, name="follow-ups"),
     path("staff/clients/", crm_views.staff_clients, name="clients"),
