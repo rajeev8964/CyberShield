@@ -13,7 +13,7 @@ urlpatterns = [
     path("staff/profile/", crm_views.executive_profile, name="profile"),
     path("staff/profile/photo/", crm_views.staff_profile_photo, name="profile-photo"),
     path("staff/leads/", crm_views.staff_leads, name="leads"),
-    path(
+          path(
         "staff/assignments/<int:pk>/leads/add/",
         crm_views.staff_assignment_lead_create,
         name="assignment-lead-add",
